@@ -45,12 +45,15 @@ export function SharedMoveDialog({
   const [note, setNote] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [openedVersion,setOpenedVersion]=useState<number|null>(null);
+  const changed=openedVersion!==null&&belonging?.version!==openedVersion;
 
   const selectedSource =
-    belonging?.allocations.find((a) => a.id === sourceAllocId) ?? belonging?.allocations[0];
+    belonging?.allocations.find((a) => a.id === sourceAllocId);
 
   useEffect(() => {
     if (open && belonging) {
+      setOpenedVersion(belonging.version);
       const firstAlloc = belonging.allocations[0];
       setSourceAllocId(firstAlloc?.id ?? '');
       setActionState('stored');
@@ -61,7 +64,7 @@ export function SharedMoveDialog({
       setNote('');
       setError(null);
     }
-  }, [open, belonging?.id, belonging?.version]);
+  }, [open, belonging?.id]);
 
   if (!belonging) return null;
 
@@ -73,7 +76,7 @@ export function SharedMoveDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSource||disabled||saving) return;
+    if (!selectedSource||disabled||saving||changed) return;
 
     if (actionState === 'stored' && !toNodeId) {
       setError(t('common.requiredField'));
@@ -221,6 +224,7 @@ export function SharedMoveDialog({
             />
           </div>
 
+          {changed&&<p role="alert" className="text-sm text-red-700 dark:text-red-400">{language==='ar'?'تغير المقتنى. أغلق نافذة النقل وافتحها مرة أخرى.':'This belonging changed. Close and reopen the move dialog.'}</p>}
           {error && (
             <p role="alert" className="text-sm text-red-700 dark:text-red-400">
               {error}
@@ -231,7 +235,7 @@ export function SharedMoveDialog({
             <Button type="button" variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" disabled={saving||disabled||!selectedSource}>
+            <Button type="submit" disabled={saving||disabled||changed||!selectedSource}>
               {t('moveDialog.confirmMove')}
             </Button>
           </div>

@@ -1,3 +1,4 @@
+import {prepareMove,toCloudMove,moveDestination} from '../inventoryWrites';
 import {localInventoryReadModel,cloudInventoryReadModel} from '../inventoryReadModel';
 import {workspacePage,effectiveWorkspacePage} from '../workspaceNavigation';
 import {formatBreadcrumb as formatSharedBreadcrumb} from '../containment';
@@ -429,4 +430,44 @@ test('cloud search uses locally projected dependent inventory and does not mutat
  const model=cloudInventoryReadModel('actor','space',projected);
  assert.equal(searchInventory('بطاريات',model.items,model.nodesMap)[0]?.belonging.id,'item');
  assert.equal(emptyCloud.items.length,0);
+});
+
+test('shared move validates scope destinations and integral source quantities',()=>{
+ const item={id:'item',name:'Batteries',version:7,allocations:[{id:'a',nodeId:'drawer',state:'stored' as const,quantity:10}]};
+ const draft={sourceId:'a',state:'stored' as const,nodeId:'bag',borrower:'',quantity:4,note:'  travel  '};
+ const dest=[{id:'bag',name:'Bag',parentId:null}];
+ const request=prepareMove(item,draft,dest);
+ assert.equal(request.version,7);
+ assert.equal(request.quantity,4);
+ assert.equal(request.note,'travel');
+ assert.equal(request.toNodeId,'bag');
+ assert.throws(()=>prepareMove(item,{...draft,quantity:11},dest),/quantity/);
+ assert.throws(()=>prepareMove(item,{...draft,quantity:1.5},dest),/quantity/);
+ assert.throws(()=>prepareMove(item,{...draft,sourceId:'missing'},dest),/Source/);
+ assert.throws(()=>prepareMove(item,{...draft,nodeId:'foreign'},dest),/Destination/);
+ assert.throws(()=>prepareMove(item,{...draft,state:'lent',borrower:' '},dest),/Borrower/);
+});
+test('shared write request preserves lending and previous borrower in cloud projection',()=>{
+ const base=projectInventory(emptyCloud,cloudPrefix);
+ const item=base.items[0];
+ const lend=prepareMove(item,{sourceId:item.allocations[0].id,state:'lent',nodeId:'ignored',borrower:'  Sara ',quantity:3,note:'  until Friday '},[]);
+ assert.equal(lend.toNodeId,null);
+ assert.equal(lend.lentTo,'Sara');
+ const row=inventoryCommand('s','lend-op',toCloudMove(lend));
+ const next=projectInventory(base,[row]);
+ const lent=next.items[0].allocations.find(a=>a.state==='lent');
+ assert.equal(lent?.lentTo,'Sara');
+ assert.equal(lent?.quantity,3);
+ assert.equal(next.items[0].version,item.version+1);
+ const returned=prepareMove(next.items[0],{sourceId:lent!.id,state:'stored',nodeId:'drawer',borrower:'',quantity:3,note:''},next.nodes);
+ assert.equal(returned.fromLentTo,'Sara');
+ const final=projectInventory(next,[inventoryCommand('s','return-op',toCloudMove(returned))]);
+ assert.equal(final.items[0].allocations.length,1);
+ assert.equal(final.items[0].allocations[0].quantity,10);
+});
+test('legacy durable move commands retain original destination defaults',()=>{
+ const old={kind:'move' as const,itemId:'item',version:1,fromNodeId:'drawer',fromState:'stored' as const,fromLentTo:null,toNodeId:'bag',quantity:1};
+ assert.deepEqual(moveDestination(old),{state:'stored',lentTo:null,note:null});
+ assert.deepEqual(moveDestination({...old,toNodeId:null}),{state:'unknown',lentTo:null,note:null});
+ assert.deepEqual(moveDestination({...old,toNodeId:null,toState:'lent',lentTo:'Sara',note:'loan'}),{state:'lent',lentTo:'Sara',note:'loan'});
 });

@@ -18,3 +18,8 @@ export function prepareMove(item:MoveItem,draft:MoveDraft,destinations:readonly 
 export function toCloudMove(request:MoveRequest):Extract<InventoryCommand,{kind:'move'}>{
  return {kind:'move',...request};
 }
+
+/** Preserve the original wire defaults for durable v1 commands queued before lending support. */
+export function moveDestination(command:Extract<InventoryCommand,{kind:'move'}>){
+ return {state:command.toState??(command.toNodeId?'stored':'unknown'),lentTo:command.lentTo??null,note:command.note??null};
+}
