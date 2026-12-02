@@ -12,7 +12,7 @@ export function ConflictReview({rows,archives,canResolve,busy,onArchive}:{rows:C
  const head=rows[0];
  const ready=!!head?.conflict;
  const unchanged=!!review&&review.length===rows.length&&rows.every((row,i)=>row.id===review[i]);
- const describe=(row:CloudCommand)=>row.kind==='photo'?(ar?'صورة':'Photo')+' · '+row.payload.itemId:row.kind==='travel'?row.payload.kind+' · '+row.payload.tripId:row.payload.command.kind==='create'?row.payload.command.name: (ar?'نقل':'Move')+' · '+row.payload.command.itemId+' × '+row.payload.command.quantity;
+ const describe=(row:CloudCommand)=>row.kind==='photo'?(ar?'صورة':'Photo')+' · '+row.payload.itemId:row.kind==='travel'?row.payload.kind+' · '+row.payload.tripId:row.payload.command.kind==='create'?row.payload.command.name:row.payload.command.kind==='edit'?(ar?'تعديل':'Edit')+' · '+row.payload.command.details.name: (ar?'نقل':'Move')+' · '+row.payload.command.itemId+' × '+row.payload.command.quantity;
  async function download(a:ConflictArchive){
   setError(false);
   try{

@@ -1,0 +1,7 @@
+# Shared item details alpha
+
+Stacked on #36. Migration 20261202160142 applied to the development Supabase project. The edit_item_details RPC validates a complete metadata-only payload with explicit nullable fields, checks current actor/editor membership and item version, commits under the same inventory/receipt locks, and preserves quantity, allocation and movement history. Existing receipts are unchanged. The scoped history endpoint returns up to 100 confirmed movements in newest-first order. No previous borrower is fabricated when historical source borrower was not stored.
+
+Both modes reuse the metadata editor, item summary and movement history presentation. Local edit checks space/version within the Dexie transaction, retains photos, container contents, QR and local delete behavior. Local details reject records outside the selected space. Cloud supports UUID detail routes, queued metadata edits with projected versions and conflict review. Cloud history is fetched on demand for confirmed items; optimistic metadata/location is distinct from confirmed history. The cloud photo panel remains separate; no cloud deletion or container editing in this slice.
+
+15 listed SQL scenario groups passed using rollback-only synthetic authenticated/anon roles. Three new domain tests cover null clearing, edit projection and dependent move, UUID routes and history parsing. CI tests types, domain logic and build; real sessions, browser rendering, IndexedDB concurrency and history pagination remain open. No Google OAuth, billing or deployment changes.

@@ -4,8 +4,6 @@ import {
   ArrowLeft,
   ArrowRightLeft,
   Box,
-  History,
-  MapPin,
   Pencil,
   QrCode,
   Trash2,
@@ -24,7 +22,7 @@ import { Button } from '../components/ui/button';
 import { Dialog, DialogContent } from '../components/ui/dialog';
 import { db, softDeleteBelonging, updateBelongingDetails } from '../db/dexie';
 import { buildNodesMap, formatBreadcrumb } from '../domain/containment';
-import { formatLocalizedDate, getLocalizedName } from '../lib/utils';
+import { getLocalizedName } from '../lib/utils';
 import { useAppStore } from '../store/useAppStore';
 
 
@@ -40,7 +38,7 @@ function LocalItemDetails() {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
-  const belonging = useLiveQuery(() => (id ? db.belongings.get(id) : undefined), [id]);
+  const belonging = useLiveQuery(async()=>{const item=id?await db.belongings.get(id):undefined;return item?.spaceId===activeSpaceId?item:undefined;},[id,activeSpaceId]);
   const nodes =
     useLiveQuery(
       () => db.nodes.where('spaceId').equals(activeSpaceId).filter((n) => !n.deletedAt).toArray(),
@@ -63,10 +61,10 @@ function LocalItemDetails() {
           ? db.movements
               .where('belongingId')
               .equals(id)
-              .reverse()
+              .filter(m=>m.spaceId===activeSpaceId)
               .sortBy('movedAt')
           : [],
-      [id],
+      [id,activeSpaceId],
     ) ?? [];
 
   const nodesMap = useMemo(() => buildNodesMap(nodes), [nodes]);
@@ -162,7 +160,7 @@ function LocalItemDetails() {
 
         {/* Details & Location Column */}
         <div className="lg:col-span-7 space-y-6">
-          <SharedItemSummary item={belonging} quantity={belonging.totalQuantity} nodes={nodesMap} allocations={belonging.allocations} isContainer={belonging.isContainer}/>
+          <SharedItemSummary item={belonging} quantity={belonging.totalQuantity} nodes={nodesMap} allocations={belonging.allocations} isContainer={belonging.isContainer} renderLocation={nodeId=><BreadcrumbTrail nodeId={nodeId} nodesMap={nodesMap} lang={language} className="text-sm"/>}/>
 
           {/* If Movable Container: Items Inside */}
           {belonging.isContainer && belonging.containerNodeId && (
@@ -191,7 +189,7 @@ function LocalItemDetails() {
             </section>
           )}
 
-          <SharedMovementHistory rows={movements.filter(m=>m.spaceId===activeSpaceId)} nodes={nodesMap}/>
+          <SharedMovementHistory rows={[...movements].reverse()} nodes={nodesMap}/>
         </div>
       </div>
 

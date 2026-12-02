@@ -1,3 +1,5 @@
+import {itemDetailsDraft,prepareItemDetails,localDetailsPatch,historySchema} from '../itemDetails';
+import {cloudDetailId} from '../workspaceNavigation';
 import {emptyMetadata,prepareCapture} from '../captureMetadata';
 import {prepareMove,toCloudMove,moveDestination} from '../inventoryWrites';
 import {localInventoryReadModel,cloudInventoryReadModel} from '../inventoryReadModel';
@@ -492,4 +494,33 @@ test('rich pending capture is searchable by color, tags and alternate names',()=
  assert.equal(searchInventory('مفتاح احمر',model.items,model.nodesMap)[0]?.belonging.id,'new-key');
  assert.equal(searchInventory('spare',model.items,model.nodesMap)[0]?.belonging.id,'new-key');
  assert.equal(emptyCloud.items.length,0);
+});
+
+test('shared editor represents cleared fields explicitly and normalizes tags',()=>{
+ const d=prepareItemDetails({...itemDetailsDraft({id:'i',version:1,name:'Key',color:'red'}),name:' New key ',color:' ',tags:[' red ','red','spare']});
+ assert.equal(d.name,'New key');assert.equal(d.color,null);assert.deepEqual(d.tags,['red','spare']);
+ assert.equal(localDetailsPatch(d).color,undefined);
+ assert.throws(()=>prepareItemDetails({...d,name:''}));
+ assert.throws(()=>prepareItemDetails({...d,tags:['x'.repeat(61)]}));
+});
+test('projected metadata edit preserves quantities and supports dependent movement',()=>{
+ const base=projectInventory(emptyCloud,cloudPrefix);
+ const item=base.items[0];
+ const d=prepareItemDetails({...itemDetailsDraft(item),name:'Spare batteries',color:'red'});
+ const row=inventoryCommand('s','edit-op',{kind:'edit',itemId:item.id,version:item.version,details:d});
+ const next=projectInventory(base,[row]);
+ assert.equal(next.items[0].name,'Spare batteries');assert.deepEqual(next.items[0].allocations,item.allocations);assert.equal(next.items[0].quantity,item.quantity);assert.equal(next.items[0].version,item.version+1);
+ assert.deepEqual(projectInventory(next,[row]),next);
+ const move=cloudMove('after-edit',item.version+1,'drawer','bag',4);
+ const moved=projectInventory(base,[row,move]);
+ assert.equal(moved.items[0].version,item.version+2);
+ assert.equal(moved.items[0].allocations.reduce((sum,a)=>sum+a.quantity,0),item.quantity);
+});
+test('cloud detail routes accept UUIDs, not legacy or arbitrary paths',()=>{
+ const id='12345678-1234-1234-1234-123456789abc';
+ assert.equal(cloudDetailId('/items/'+id),id);
+ assert.equal(workspacePage('/items/'+id),'items');
+ assert.equal(cloudDetailId('/items/demo-key'),null);
+ assert.equal(cloudDetailId('/items/'+id+'/edit'),null);
+ assert.throws(()=>historySchema.parse([{id:'bad'}]));
 });
