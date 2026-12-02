@@ -6,8 +6,8 @@ import {assertConflictArchive,photoCommand,type CloudCommand,type QueueRow} from
 interface CachedInventory {spaceId:string;snapshot:InventorySnapshot;fetchedAt:string}
 interface Imported {id:string}
 export interface ConflictArchive {id:string;spaceId:string;archivedAt:string;rows:CloudCommand[];}
-export const MAX_PENDING_COMMANDS=100;
-export const MAX_PENDING_PHOTO_BYTES=20*1024*1024;
+import {assertEnqueueBatch} from '../domain/photoQueuePolicy';
+export {MAX_PENDING_COMMANDS,MAX_PENDING_PHOTO_BYTES} from '../domain/photoQueuePolicy';
 const backend=()=>String(import.meta.env.VITE_SUPABASE_URL??'').trim();
 class AccountInventoryDb extends Dexie{
  snapshots!:Table<CachedInventory,string>;
@@ -32,6 +32,12 @@ async function withDb<T>(actorId:string,fn:(db:AccountInventoryDb)=>Promise<T>):
 }
 async function list(db:AccountInventoryDb,spaceId:string){
  return db.commands.where('spaceId').equals(spaceId).sortBy('sequence');
+}
+async function enqueueBatch(actorId:string,rows:CloudCommand[]){
+ return withDb(actorId,db=>db.transaction('rw',db.commands,async()=>{
+  const existing=await db.commands.toArray();assertEnqueueBatch(existing,rows);
+  await db.commands.bulkAdd(rows);
+ }));
 }
 export const cloudInventoryCache={
  lockName:(actorId:string,spaceId:string)=>'ayn-ashyai-sync:'+backend()+':'+actorId+':'+spaceId,
@@ -58,14 +64,8 @@ export const cloudInventoryCache={
  })),
  list:(actorId:string,spaceId:string)=>withDb(actorId,db=>list(db,spaceId)),
  save:(actorId:string,spaceId:string,snapshot:InventorySnapshot)=>withDb(actorId,db=>db.snapshots.put({spaceId,snapshot,fetchedAt:new Date().toISOString()})),
- enqueue:(actorId:string,row:CloudCommand)=>withDb(actorId,db=>db.transaction('rw',db.commands,async()=>{
-  const existing=await db.commands.toArray();
-  if(existing.length>=MAX_PENDING_COMMANDS)throw new Error('Local queue is full');
-  if(existing.some(p=>p.spaceId===row.spaceId&&p.conflict))throw new Error('Queue blocked');
-  const bytes=existing.reduce((total,p)=>total+(p.kind==='photo'?p.payload.blob.size:0),0);
-  if(row.kind==='photo'&&bytes+row.payload.blob.size>MAX_PENDING_PHOTO_BYTES)throw new Error('Local photo queue is full');
-  await db.commands.add(row);
- })),
+ enqueue:(actorId:string,row:CloudCommand)=>enqueueBatch(actorId,[row]),
+ enqueueBatch,
  commitBatch:(actorId:string,spaceId:string,snapshot:InventorySnapshot,acknowledged:CloudCommand[])=>withDb(actorId,db=>db.transaction('rw',db.snapshots,db.commands,async()=>{
   // A crash before this transaction leaves the exact commands available for idempotent replay.
   await db.snapshots.put({spaceId,snapshot,fetchedAt:new Date().toISOString()});

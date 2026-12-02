@@ -8,6 +8,7 @@ import {moveDestination} from '../domain/inventoryWrites';
 const allocation = z.object({id:z.string(),nodeId:z.string().nullable(),state:z.enum(['stored','unknown','lent']),lentTo:z.string().nullable(),quantity:z.number().int().positive()});
 const snapshot = z.object({
  trips:travelSchema.optional(),
+ photoPreviews:z.array(z.object({itemId:z.string(),path:z.string(),photoId:z.string()})).optional(),
  nodes:z.array(z.object({id:z.string(),name:z.string(),parentId:z.string().nullable(),kind:z.enum(['location','container']),version:z.number().int()})),
  items:z.array(z.object({nameAr:z.string().nullable().transform(v=>v??undefined).optional(),description:z.string().nullable().transform(v=>v??undefined).optional(),category:z.enum(CAPTURE_CATEGORIES).optional(),tags:z.array(z.string()).optional(),color:z.string().nullable().transform(v=>v??undefined).optional(),trackingMode:z.enum(['individual','quantity']).optional(),unit:z.string().nullable().transform(v=>v??undefined).optional(),ownerLabel:z.string().nullable().transform(v=>v??undefined).optional(),notes:z.string().nullable().transform(v=>v??undefined).optional(),id:z.string(),name:z.string(),version:z.number().int(),quantity:z.number().int(),isContainer:z.boolean(),allocations:z.array(allocation)})),
 });

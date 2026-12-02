@@ -20,7 +20,7 @@ export function ConflictReview({rows,archives,canResolve,busy,onArchive}:{rows:C
    const commands=await Promise.all(a.rows.map(async (row,i)=>{
     if(row.kind!=='photo')return row;
     const path='photo-'+i+'.jpg';files[path]=new Uint8Array(await row.payload.blob.arrayBuffer());
-    const {blob,...rest}=row.payload;return {...row,payload:{...rest,file:path}};
+    const {blob,thumb,...rest}=row.payload;const thumbFile=thumb?'photo-'+i+'.thumb.jpg':undefined;if(thumb&&thumbFile)files[thumbFile]=new Uint8Array(await thumb.arrayBuffer());return {...row,payload:{...rest,file:path,thumbFile}};
    }));
    files['recovery.json']=strToU8(JSON.stringify({formatVersion:1,archivedAt:a.archivedAt,spaceId:a.spaceId,commands},null,2));
    const zip=zipSync(files);const url=URL.createObjectURL(new Blob([zip.buffer as ArrayBuffer],{type:'application/zip'}));
