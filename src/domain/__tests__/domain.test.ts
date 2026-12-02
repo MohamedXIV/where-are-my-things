@@ -1,3 +1,4 @@
+import {assertEnqueueBatch,pendingPhotoBytes,MAX_PENDING_COMMANDS,MAX_PENDING_PHOTO_BYTES} from '../photoQueuePolicy';
 import {itemDetailsDraft,prepareItemDetails,localDetailsPatch,historySchema} from '../itemDetails';
 import {cloudDetailId} from '../workspaceNavigation';
 import {emptyMetadata,prepareCapture} from '../captureMetadata';
@@ -523,4 +524,21 @@ test('cloud detail routes accept UUIDs, not legacy or arbitrary paths',()=>{
  assert.equal(cloudDetailId('/items/demo-key'),null);
  assert.equal(cloudDetailId('/items/'+id+'/edit'),null);
  assert.throws(()=>historySchema.parse([{id:'bad'}]));
+});
+
+test('photo-first batch preserves dependent order and counts both image blobs',()=>{
+ const pair=photoCommand({spaceId:'s',itemId:'item',photoId:'pair',blob:new Blob(['abc'],{type:'image/jpeg'}),thumb:new Blob(['xy'],{type:'image/jpeg'}),createdAt:now});
+ assert.equal(pendingPhotoBytes(pair),5);
+ assert.doesNotThrow(()=>assertEnqueueBatch([],[...cloudPrefix,pair]));
+ assert.equal(projectInventory(emptyCloud,[...cloudPrefix,pair]).items[0]?.id,'item');
+ assert.throws(()=>assertEnqueueBatch([pair],[pair]),/Duplicate/);
+ assert.throws(()=>assertEnqueueBatch([],[pair,{...pair,id:'other',spaceId:'foreign'}]),/Mixed workspace/);
+});
+test('batch admission rejects capacity and conflicting queues without dropping existing operations',()=>{
+ const rows=Array.from({length:MAX_PENDING_COMMANDS},(_,i)=>cloudNode('n'+i));
+ assert.throws(()=>assertEnqueueBatch(rows,[cloudItem]),/queue is full/);
+ assert.equal(rows.length,MAX_PENDING_COMMANDS);
+ assert.throws(()=>assertEnqueueBatch([{...cloudItem,conflict:true}],[cloudPhoto]),/Queue blocked/);
+ const big=photoCommand({spaceId:'s',itemId:'item',photoId:'big',blob:new Blob([new Uint8Array(MAX_PENDING_PHOTO_BYTES)]),thumb:new Blob(['x']),createdAt:now});
+ assert.throws(()=>assertEnqueueBatch([],[big]),/photo queue is full/);
 });

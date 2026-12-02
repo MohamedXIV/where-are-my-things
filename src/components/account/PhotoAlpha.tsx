@@ -48,7 +48,7 @@ export function PhotoAlpha({actorId,spaceId,canWrite,items,confirmedIds,pendingC
  async function pick(file:File){
   if(!selected||!canWrite)return;
   await run(async g=>{
-   const blob=await compressCloudPhoto(file);
+   const pair=await compressPhotoPair(file);
    if(generation.current!==g)return;
    const p={spaceId,itemId:selected,photoId:crypto.randomUUID(),...pair,createdAt:new Date().toISOString()};
    await enqueue(p);
@@ -64,7 +64,7 @@ export function PhotoAlpha({actorId,spaceId,canWrite,items,confirmedIds,pendingC
   {selected&&<>
    {canWrite&&<><Input ref={input} aria-label={t.choose} type="file" accept="image/*" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void pick(f);}}/><p className="text-xs text-ink-muted">{t.add} · JPEG ≤ 512 KiB</p></>}
    <Button variant="ghost" disabled={busy||!confirmed} onClick={()=>void run(async g=>{closePhoto();const rows=await listPhotos(actorId,spaceId,selected);if(generation.current===g)setPhotos(rows);})}>{t.refresh}</Button>
-   {!photos.length&&!busy&&<p className="text-sm text-ink-muted">{t.empty}</p>}
+   {!photos.length&&!busy&&!pendingCount&&<p className="text-sm text-ink-muted">{t.empty}</p>}
    <div className="flex flex-wrap gap-2">{photos.map((p,i)=><button type="button" key={p.id} className="w-24 text-xs space-y-1" disabled={busy} onClick={()=>void run(async g=>{
     closePhoto();const blob=await downloadPhoto(p.path);if(generation.current!==g)return;
     const next=URL.createObjectURL(blob);activeUrl.current=next;setUrl(next);

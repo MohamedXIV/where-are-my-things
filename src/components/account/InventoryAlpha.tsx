@@ -125,7 +125,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   // Durable local enqueue is the receipt; a failed network replay is still pending.
   if(active.current){setMoveId('');void run(async()=>{setPending(await cache.list(actorId,spaceId));if(navigator.onLine)await synchronize();else setStale(true);});}
  }
- const photoPreview=(id:string)=>({path:confirmed?.photoPreviews?.find(p=>p.itemId===id)?.path,blob:pending.find(p=>p.kind==='photo'&&p.payload.itemId===id&&p.payload.thumb)?.kind==='photo'?pending.flatMap(p=>p.kind==='photo'&&p.payload.itemId===id&&p.payload.thumb?[p.payload.thumb]:[])[0]:undefined});
+ const photoPreview=(id:string)=>{const path=confirmed?.photoPreviews?.find(p=>p.itemId===id)?.path;const row=pending.find(p=>p.kind==='photo'&&p.payload.itemId===id&&p.payload.thumb);return {path,blob:!path&&row?.kind==='photo'?row.payload.thumb:undefined};};
  const detailItem=snap?.items.find(i=>i.id===detailId);
  async function editDetails(id:string,version:number,details:ItemDetails){
   if(!detailItem||detailItem.id!==id||detailItem.version!==version||detailItem.isContainer)throw new Error('Item changed');
@@ -160,7 +160,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
    {snap.items.length===0&&<p className="text-sm text-ink-muted">{t.empty}</p>}
    {snap.items.length>0&&!snap.items.some(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))&&<p className="text-sm text-ink-muted">{translate('common.noResults')}</p>}
    {snap.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(i=><div key={i.id} className="rounded-2xl border border-border-hairline bg-surface overflow-hidden">
-     <PhotoSurface alt={i.name} className="aspect-[4/3] w-full"/>
+     <CloudPhotoSurface {...photoPreview(i.id)} alt={i.name} category={i.category} className="aspect-[4/3] w-full"/>
      <div className="p-3 space-y-2"><div className="flex items-center justify-between gap-2"><Link className="font-semibold hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}</Link>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>
      {i.category&&<p className="text-xs text-ink-muted">{translate('categories.'+i.category)}{i.color?' · '+i.color:''}</p>}
      {i.tags?.length?<p className="text-xs text-ink-muted">{i.tags.join(' · ')}</p>:null}
@@ -171,7 +171,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
    {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
    {page==='trips'&&<TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />}
    {page==='capture'&&canWrite&&<CloudCaptureForm nodes={moveDestinations} disabled={disabled} write={capture}/>}
-   {page==='items'&&detailId&&detailItem&&<PhotoAlpha key={detailId} fixedItemId={detailId} actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!busy} items={detailId?snap.items.filter(i=>i.id===detailId):snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo').length} enqueue={queuePhoto} />}
+   {page==='items'&&detailId&&detailItem&&<PhotoAlpha key={detailId} fixedItemId={detailId} actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!busy} items={detailId?snap.items.filter(i=>i.id===detailId):snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo'&&p.payload.itemId===detailId).length} enqueue={queuePhoto} />}
    {(page==='items'||page==='search')&&item&&<SharedMoveDialog key={item.id} belonging={item} nodes={snap.nodes} destinations={moveDestinations} open={!!moveId} disabled={disabled||!canMove} onOpenChange={open=>{if(!open)setMoveId('');}} write={writeMove} />}
    {canWrite&&page==='locations'&&<form className="space-y-2 border-t border-border-hairline pt-3" onSubmit={e=>{e.preventDefault();void queue({kind:'create',entityId:crypto.randomUUID(),entityKind:'node',name:name.trim(),nodeId:nodeId||null,quantity:1});}}>
     <h2 className="font-semibold">{t.node}</h2>
