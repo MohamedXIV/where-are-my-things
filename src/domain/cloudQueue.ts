@@ -1,10 +1,12 @@
 import type { InventorySnapshot, InventoryCommand, PendingInventory } from '../services/inventoryService';
 import type { PendingPhoto } from '../services/photoService';
+import type { TravelCommand } from '../services/travelService';
 import { applyAllocationMove } from './containment';
 
 export type CloudCommand =
  | {kind:'inventory'; id:string; spaceId:string; payload:PendingInventory; conflict?:boolean}
- | {kind:'photo'; id:string; spaceId:string; payload:PendingPhoto; conflict?:boolean};
+ | {kind:'photo'; id:string; spaceId:string; payload:PendingPhoto; conflict?:boolean}
+ | {kind:'travel'; id:string; spaceId:string; payload:TravelCommand; conflict?:boolean};
 export type QueueRow=CloudCommand & {sequence?:number};
 
 export function inventoryCommand(spaceId:string,id:string,command:InventoryCommand):CloudCommand{
@@ -14,11 +16,15 @@ export function photoCommand(p:PendingPhoto):CloudCommand{
  return {kind:'photo',id:p.photoId,spaceId:p.spaceId,payload:p};
 }
 
+export function travelCommand(spaceId:string,id:string,payload:TravelCommand):CloudCommand{return {kind:'travel',spaceId,id,payload};}
+
 /** Project only the causal prefix we can validate. Never mutate the confirmed snapshot. */
 export function projectInventory(base:InventorySnapshot,queue:CloudCommand[]):InventorySnapshot{
  let next:InventorySnapshot={nodes:[...base.nodes],items:[...base.items]};
  for(const row of queue){
   if(row.conflict)break;
+  // Travel changes are server-confirmed in this alpha; do not predict their effects.
+  if(row.kind==='travel')break;
   if(row.kind==='photo'){
    if(!next.items.some(i=>i.id===row.payload.itemId))break;
    continue;

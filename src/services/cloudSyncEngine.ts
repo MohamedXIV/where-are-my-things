@@ -1,6 +1,7 @@
 import {cloudInventoryCache as cache} from '../db/cloudInventoryCache';
 import {drainCloudQueue,type CloudCommand} from '../domain/cloudQueue';
 import {pullInventory,pushInventory,type InventorySnapshot} from './inventoryService';
+import {pushTravel} from './travelService';
 import {syncPhoto} from './photoService';
 
 export async function synchronizeCloudSpace(actorId:string,spaceId:string,canWrite:boolean,active:()=>boolean,
@@ -25,6 +26,7 @@ export async function synchronizeCloudSpace(actorId:string,spaceId:string,canWri
    head:async()=>(await cache.list(actorId,spaceId)).find(row=>!acknowledgedIds.has(row.id)),
    dispatch:async row=>{
     if(row.kind==='photo'){await syncPhoto(actorId,row.payload);return 'ok';}
+    if(row.kind==='travel')return pushTravel(actorId,spaceId,row.id,row.payload);
     return pushInventory(actorId,row.payload);
    },
    acknowledge:async row=>{acknowledged.push(row);acknowledgedIds.add(row.id);},

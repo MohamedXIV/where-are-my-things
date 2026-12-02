@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../ui/button';
+import { TravelAlpha } from './TravelAlpha';
+import type { TravelCommand } from '../../services/travelService';
 import { PhotoAlpha } from './PhotoAlpha';
 import { Input, Select } from '../ui/input';
 import { cloudInventoryCache as cache } from '../../db/cloudInventoryCache';
 import { isAccessDenied,type InventoryCommand,type InventorySnapshot } from '../../services/inventoryService';
-import { inventoryCommand, photoCommand, projectInventory, type CloudCommand } from '../../domain/cloudQueue';
+import { inventoryCommand, photoCommand, travelCommand, projectInventory, type CloudCommand } from '../../domain/cloudQueue';
 import { synchronizeCloudSpace } from '../../services/cloudSyncEngine';
 import type { PendingPhoto } from '../../services/photoService';
 import { useAppStore } from '../../store/useAppStore';
 
 const labels={
- en:{photo:'Photo upload',title:'Inventory alpha', refresh:'Sync / refresh', cached:'Last downloaded snapshot — may be outdated.', queued:'Local changes awaiting confirmation.', conflict:'A version conflict blocks this queue. All dependent changes are preserved for review.', discard:'Discard conflicting change', denied:'Access is no longer authorized.', error:'Sync could not finish. Pending changes remain on this device.', localError:'Local storage is unavailable or the queue is full or blocked.', node:'Add location',item:'Add belonging',name:'Name',root:'No parent / unknown location',quantity:'Quantity',add:'Save change',empty:'No belongings yet',move:'Move',destination:'Destination',loading:'Loading inventory…',unknown:'Unknown',lent:'Lent',search:'Search belongings'},
- ar:{photo:'رفع صورة',title:'المقتنيات — نسخة تجريبية',refresh:'مزامنة وتحديث',cached:'آخر نسخة تم تنزيلها — قد تكون قديمة.',queued:'تعديلات محلية في انتظار التأكيد.',conflict:'تعارض في الإصدار أوقف القائمة. جميع التعديلات التابعة محفوظة للمراجعة.',discard:'تجاهل التعديل المتعارض',denied:'لم تعد لديك صلاحية الوصول.',error:'تعذرت المزامنة. التعديلات المعلقة محفوظة على هذا الجهاز.',localError:'التخزين المحلي غير متاح أو قائمة الانتظار ممتلئة أو متوقفة.',node:'إضافة مكان',item:'إضافة مقتنى',name:'الاسم',root:'بدون مكان أعلى / مكان غير معروف',quantity:'الكمية',add:'حفظ التعديل',empty:'لا توجد مقتنيات بعد',move:'نقل',destination:'الوجهة',loading:'جارٍ تحميل المقتنيات…',unknown:'غير معروف',lent:'معار',search:'البحث عن مقتنى'},
+ en:{travel:'Travel update',photo:'Photo upload',title:'Inventory alpha', refresh:'Sync / refresh', cached:'Last downloaded snapshot — may be outdated.', queued:'Local changes awaiting confirmation.', conflict:'A version conflict blocks this queue. All dependent changes are preserved for review.', discard:'Discard conflicting change', denied:'Access is no longer authorized.', error:'Sync could not finish. Pending changes remain on this device.', localError:'Local storage is unavailable or the queue is full or blocked.', node:'Add location',item:'Add belonging',name:'Name',root:'No parent / unknown location',quantity:'Quantity',add:'Save change',empty:'No belongings yet',move:'Move',destination:'Destination',loading:'Loading inventory…',unknown:'Unknown',lent:'Lent',search:'Search belongings'},
+ ar:{travel:'تعديل رحلة',photo:'رفع صورة',title:'المقتنيات — نسخة تجريبية',refresh:'مزامنة وتحديث',cached:'آخر نسخة تم تنزيلها — قد تكون قديمة.',queued:'تعديلات محلية في انتظار التأكيد.',conflict:'تعارض في الإصدار أوقف القائمة. جميع التعديلات التابعة محفوظة للمراجعة.',discard:'تجاهل التعديل المتعارض',denied:'لم تعد لديك صلاحية الوصول.',error:'تعذرت المزامنة. التعديلات المعلقة محفوظة على هذا الجهاز.',localError:'التخزين المحلي غير متاح أو قائمة الانتظار ممتلئة أو متوقفة.',node:'إضافة مكان',item:'إضافة مقتنى',name:'الاسم',root:'بدون مكان أعلى / مكان غير معروف',quantity:'الكمية',add:'حفظ التعديل',empty:'لا توجد مقتنيات بعد',move:'نقل',destination:'الوجهة',loading:'جارٍ تحميل المقتنيات…',unknown:'غير معروف',lent:'معار',search:'البحث عن مقتنى'},
 } as const;
 export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceId:string;canWrite:boolean}){
  const t=labels[useAppStore(s=>s.language)];
@@ -19,6 +21,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
  const [pending,setPending]=useState<CloudCommand[]>([]);
  const snap=useMemo(()=>confirmed?projectInventory(confirmed,pending):null,[confirmed,pending]);
  const blocked=pending.some(p=>p.conflict);
+ const travelPending=pending.some(p=>p.kind==='travel');
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState<'denied'|'error'|'localError'|null>(null);
  const [stale,setStale]=useState(false);
@@ -62,7 +65,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
   return()=>{active.current=false;window.removeEventListener('online',reconnect);document.removeEventListener('visibilitychange',resume);};
  },[actorId,spaceId,canWrite]);
  async function enqueue(row:CloudCommand){
-  if(!canWrite||blocked||!confirmed||error==='denied')return;
+  if(!canWrite||blocked||travelPending||!confirmed||error==='denied')return;
   await run(async()=>{
    await cache.enqueue(actorId,row);
    if(!active.current)return;
@@ -89,15 +92,15 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
  }
  const item=snap?.items.find(i=>i.id===moveId);
  const source=item?.allocations.find(a=>a.id===sourceId);
- const disabled=busy||blocked||!canWrite||!snap||error==='denied';
- const locationOptions=<><option value="">{t.root}</option>{snap?.nodes.map(n=><option key={n.id} value={n.id}>{location(n.id)}</option>)}</>;
+ const disabled=busy||blocked||travelPending||!canWrite||!snap||error==='denied';
+ const locationOptions=<><option value="">{t.root}</option>{snap?.nodes.filter(n=>!snap.trips?.some(trip=>trip.bags.some(b=>b.nodeId===n.id))).map(n=><option key={n.id} value={n.id}>{location(n.id)}</option>)}</>;
  return <section className="rounded-2xl border border-border-hairline bg-surface p-4 space-y-3">
   <div className="flex justify-between items-center gap-2"><h2 className="font-semibold">{t.title}</h2><Button variant="outline" size="sm" disabled={busy} onClick={()=>void run(synchronize)}>{t.refresh}</Button></div>
   {error&&<p role="alert" className="text-sm text-red-600">{t[error]}</p>}
   {snap&&stale&&<p className="text-xs text-ink-muted">{t.cached}</p>}
   {pending.length>0&&<div className="rounded-xl bg-accent-soft p-3 text-sm space-y-2">
     <p>{pending.length} · {blocked?t.conflict:t.queued}</p>
-    <ol className="list-decimal ps-5 space-y-1 text-xs">{pending.slice(0,8).map(row=><li key={row.id}>{row.kind==='photo'?(t.photo):row.payload.command.kind==='create'?row.payload.command.name:t.move}{row.conflict?' — '+t.conflict:''}</li>)}</ol>
+    <ol className="list-decimal ps-5 space-y-1 text-xs">{pending.slice(0,8).map(row=><li key={row.id}>{row.kind==='photo'?t.photo:row.kind==='travel'?t.travel:row.payload.command.kind==='create'?row.payload.command.name:t.move}{row.conflict?' — '+t.conflict:''}</li>)}</ol>
     {pending.length>8&&<p className="text-xs">+{pending.length-8}</p>}
   </div>}
   {!snap?<p className="text-sm text-ink-muted">{busy?t.loading:''}</p>:<>
@@ -105,10 +108,11 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
    <div className="space-y-2">
    {snap.items.length===0&&<p className="text-sm text-ink-muted">{t.empty}</p>}
    {snap.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(i=><div key={i.id} className="rounded-xl bg-surface-subtle p-3">
-     <div className="flex items-center justify-between gap-2"><strong>{i.name} · {i.quantity}</strong>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer} onClick={()=>{setMoveId(i.id);setSourceId(i.allocations[0]?.id??'');setTargetId('');setMoveQty('1');}}>{t.move}</Button>}</div>
+     <div className="flex items-center justify-between gap-2"><strong>{i.name} · {i.quantity}</strong>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);setSourceId(i.allocations[0]?.id??'');setTargetId('');setMoveQty('1');}}>{t.move}</Button>}</div>
      {i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}
    </div>)}</div>
-   <PhotoAlpha actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!busy} items={snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo').length} enqueue={queuePhoto} />
+   <TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />
+   <PhotoAlpha actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!busy} items={snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo').length} enqueue={queuePhoto} />
    {item&&source&&<form className="space-y-2 border-t border-border-hairline pt-3" onSubmit={e=>{e.preventDefault();void queue({kind:'move',itemId:item.id,version:item.version,fromNodeId:source.nodeId,fromState:source.state,fromLentTo:source.lentTo,toNodeId:targetId||null,quantity:Number(moveQty)});}}>
     <h3 className="font-medium">{t.move}: {item.name}</h3>
     <Select aria-label={t.move} value={sourceId} onChange={e=>{setSourceId(e.target.value);setMoveQty('1');}}>{item.allocations.map(a=><option key={a.id} value={a.id}>{location(a.nodeId)} · {a.quantity}</option>)}</Select>

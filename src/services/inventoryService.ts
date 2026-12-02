@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { supabase } from './supabase';
+import { travelSchema } from './travelService';
 
 const allocation = z.object({id:z.string(),nodeId:z.string().nullable(),state:z.enum(['stored','unknown','lent']),lentTo:z.string().nullable(),quantity:z.number().int().positive()});
 const snapshot = z.object({
+ trips:travelSchema.optional(),
  nodes:z.array(z.object({id:z.string(),name:z.string(),parentId:z.string().nullable(),kind:z.enum(['location','container']),version:z.number().int()})),
  items:z.array(z.object({id:z.string(),name:z.string(),version:z.number().int(),quantity:z.number().int(),isContainer:z.boolean(),allocations:z.array(allocation)})),
 });
@@ -23,7 +25,7 @@ export function isAccessDenied(error:unknown):boolean{
  return typeof error==='object' && error!==null && 'code' in error && error.code==='42501';
 }
 export async function pullInventory(actorId:string,spaceId:string):Promise<InventorySnapshot>{
- return snapshot.parse(await rpc('inventory_snapshot',{p_actor_id:actorId,p_space_id:spaceId}));
+ return snapshot.parse(await rpc('workspace_snapshot',{p_actor_id:actorId,p_space_id:spaceId}));
 }
 export async function pushInventory(actorId:string,pending:PendingInventory){
  const p=pending.command;
