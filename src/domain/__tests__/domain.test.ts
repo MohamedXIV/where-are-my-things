@@ -1,3 +1,4 @@
+import {emptyMetadata,prepareCapture} from '../captureMetadata';
 import {prepareMove,toCloudMove,moveDestination} from '../inventoryWrites';
 import {localInventoryReadModel,cloudInventoryReadModel} from '../inventoryReadModel';
 import {workspacePage,effectiveWorkspacePage} from '../workspaceNavigation';
@@ -470,4 +471,25 @@ test('legacy durable move commands retain original destination defaults',()=>{
  assert.deepEqual(moveDestination(old),{state:'stored',lentTo:null,note:null});
  assert.deepEqual(moveDestination({...old,toNodeId:null}),{state:'unknown',lentTo:null,note:null});
  assert.deepEqual(moveDestination({...old,toNodeId:null,toState:'lent',lentTo:'Sara',note:'loan'}),{state:'lent',lentTo:'Sara',note:'loan'});
+});
+
+test('shared capture normalizes bilingual names, quantity and duplicate tags',()=>{
+ const prepared=prepareCapture({...emptyMetadata('Family'),name:' مفتاح ',alternateName:'Key',category:'keys',trackingMode:'quantity',quantity:2,tagsText:' red،spare, red ',description:' spare house key ',unit:'pcs',color:'red'},'ar');
+ assert.equal(prepared.name,'Key');assert.equal(prepared.metadata.nameAr,'مفتاح');assert.deepEqual(prepared.metadata.tags,['red','spare']);assert.equal(prepared.quantity,2);assert.equal(prepared.metadata.description,'spare house key');
+});
+test('shared capture rejects invalid quantities and oversized metadata',()=>{
+ const draft={...emptyMetadata(),name:'Item',trackingMode:'quantity' as const};
+ assert.throws(()=>prepareCapture({...draft,quantity:1.5},'en'),/quantity/);
+ assert.throws(()=>prepareCapture({...draft,quantity:1000001},'en'),/quantity/);
+ assert.throws(()=>prepareCapture({...draft,tagsText:'x'.repeat(61)},'en'));
+ assert.throws(()=>prepareCapture({...draft,name:' '},'en'));
+ assert.equal(prepareCapture({...draft,trackingMode:'individual',quantity:8,unit:'box'},'en').metadata.unit,undefined);
+});
+test('rich pending capture is searchable by color, tags and alternate names',()=>{
+ const prepared=prepareCapture({...emptyMetadata(),name:'Key',alternateName:'مفتاح',category:'keys',tagsText:'spare',color:'red'},'en');
+ const projected=projectInventory(emptyCloud,[inventoryCommand('s','capture-op',{kind:'create',entityId:'new-key',entityKind:'item',nodeId:null,...prepared})]);
+ const model=cloudInventoryReadModel('actor','s',projected);
+ assert.equal(searchInventory('مفتاح احمر',model.items,model.nodesMap)[0]?.belonging.id,'new-key');
+ assert.equal(searchInventory('spare',model.items,model.nodesMap)[0]?.belonging.id,'new-key');
+ assert.equal(emptyCloud.items.length,0);
 });
