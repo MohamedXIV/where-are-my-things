@@ -1,0 +1,73 @@
+import type { InventorySnapshot, InventoryCommand, PendingInventory } from '../services/inventoryService';
+import type { PendingPhoto } from '../services/photoService';
+import { applyAllocationMove } from './containment';
+
+export type CloudCommand =
+ | {kind:'inventory'; id:string; spaceId:string; payload:PendingInventory; conflict?:boolean}
+ | {kind:'photo'; id:string; spaceId:string; payload:PendingPhoto; conflict?:boolean};
+export type QueueRow=CloudCommand & {sequence?:number};
+
+export function inventoryCommand(spaceId:string,id:string,command:InventoryCommand):CloudCommand{
+ return {kind:'inventory',id,spaceId,payload:{spaceId,operationId:id,command}};
+}
+export function photoCommand(p:PendingPhoto):CloudCommand{
+ return {kind:'photo',id:p.photoId,spaceId:p.spaceId,payload:p};
+}
+
+/** Project only the causal prefix we can validate. Never mutate the confirmed snapshot. */
+export function projectInventory(base:InventorySnapshot,queue:CloudCommand[]):InventorySnapshot{
+ let next:InventorySnapshot={nodes:[...base.nodes],items:[...base.items]};
+ for(const row of queue){
+  if(row.conflict)break;
+  if(row.kind==='photo')continue;
+  const c=row.payload.command;
+  if(c.kind==='create'){
+   if(c.nodeId&&!next.nodes.some(n=>n.id===c.nodeId))break;
+   if(c.entityKind==='node'){
+    if(next.nodes.some(n=>n.id===c.entityId))continue;
+    next={...next,nodes:[...next.nodes,{id:c.entityId,name:c.name,parentId:c.nodeId,kind:'location',version:1}]};
+   }else{
+    if(next.items.some(i=>i.id===c.entityId))continue;
+    next={...next,items:[...next.items,{id:c.entityId,name:c.name,version:1,quantity:c.quantity,isContainer:false,allocations:[{id:row.id,nodeId:c.nodeId,state:c.nodeId?'stored':'unknown',lentTo:null,quantity:c.quantity}]}]};
+   }
+  }else{
+   const item=next.items.find(i=>i.id===c.itemId);
+   // The server may already have applied this command after a lost response.
+   // Do not speculate about later dependencies on a different version.
+   if(!item||item.version!==c.version||item.isContainer||(c.toNodeId&&!next.nodes.some(n=>n.id===c.toNodeId)))break;
+   try{
+    const allocations=applyAllocationMove(item.allocations.map(a=>({...a,lentTo:a.lentTo??undefined})),{
+     fromNodeId:c.fromNodeId,fromState:c.fromState,fromLentTo:c.fromLentTo??undefined,
+     toNodeId:c.toNodeId,toState:c.toNodeId?'stored':'unknown',quantity:c.quantity,newAllocationId:row.id,
+    }).map(a=>({...a,lentTo:a.lentTo??null}));
+    next={...next,items:next.items.map(i=>i.id===item.id?{...i,version:i.version+1,allocations}:i)};
+   }catch{break;}
+  }
+ }
+ return next;
+}
+
+export type DispatchResult='ok'|'already_processed'|'conflict';
+export interface DrainPorts {
+ head:()=>Promise<CloudCommand|undefined>;
+ dispatch:(row:CloudCommand)=>Promise<DispatchResult>;
+ acknowledge:(row:CloudCommand)=>Promise<void>;
+ conflict:(row:CloudCommand)=>Promise<void>;
+ active:()=>boolean;
+}
+export const MAX_SYNC_BATCH=25;
+/** Stop on the first blocked or failed command. Only explicit receipts acknowledge a command. */
+export async function drainCloudQueue(ports:DrainPorts,limit=MAX_SYNC_BATCH){
+ let sent=0;
+ while(sent<limit&&ports.active()){
+  const row=await ports.head();
+  if(!row||!ports.active())break;
+  if(row.conflict)return {sent,blocked:true};
+  const result=await ports.dispatch(row);
+  if(result==='conflict'){await ports.conflict(row);return {sent,blocked:true};}
+  if(result!=='ok'&&result!=='already_processed')throw new Error('Unknown sync receipt');
+  await ports.acknowledge(row);
+  sent++;
+ }
+ return {sent,blocked:false};
+}

@@ -1,31 +1,62 @@
-import Dexie, {type Table} from 'dexie';
-import type { InventorySnapshot, PendingInventory } from '../services/inventoryService';
+import Dexie,{type Table} from 'dexie';
+import type {InventorySnapshot,PendingInventory} from '../services/inventoryService';
+import {photoQueue} from './cloudPhotoQueue';
+import {photoCommand,type CloudCommand,type QueueRow} from '../domain/cloudQueue';
 
-interface CachedInventory {spaceId:string; snapshot:InventorySnapshot; fetchedAt:string}
-class AccountInventoryDb extends Dexie {
+interface CachedInventory {spaceId:string;snapshot:InventorySnapshot;fetchedAt:string}
+interface Imported {id:string}
+export const MAX_PENDING_COMMANDS=100;
+export const MAX_PENDING_PHOTO_BYTES=20*1024*1024;
+const backend=()=>String(import.meta.env.VITE_SUPABASE_URL??'').trim();
+class AccountInventoryDb extends Dexie{
  snapshots!:Table<CachedInventory,string>;
- outbox!:Table<PendingInventory,string>;
+ commands!:Table<QueueRow,number>;
+ imported!:Table<Imported,string>;
  constructor(actorId:string){
-  // Include backend identity so different projects cannot share a local cache.
-  const backend=String(import.meta.env.VITE_SUPABASE_URL ?? '').trim();
-  super('ayn-ashyai-cloud-v1:'+encodeURIComponent(backend)+':'+encodeURIComponent(actorId));
+  super('ayn-ashyai-cloud-v1:'+encodeURIComponent(backend())+':'+encodeURIComponent(actorId));
   this.version(1).stores({snapshots:'spaceId',outbox:'spaceId'});
+  this.version(2).stores({snapshots:'spaceId',outbox:'spaceId',commands:'++sequence,&id,spaceId',imported:'id'}).upgrade(async tx=>{
+   const old=tx.table<PendingInventory,string>('outbox');
+   for(const p of await old.toArray()){
+    await tx.table('commands').add({kind:'inventory',id:p.operationId,spaceId:p.spaceId,payload:p,conflict:p.conflict});
+   }
+   await old.clear();
+  });
  }
 }
-async function useDb<T>(actorId:string,fn:(db:AccountInventoryDb)=>Promise<T>):Promise<T>{
- const db=new AccountInventoryDb(actorId);
- try{return await fn(db);}finally{db.close();}
+async function withDb<T>(actorId:string,fn:(db:AccountInventoryDb)=>Promise<T>):Promise<T>{
+ const db=new AccountInventoryDb(actorId);try{return await fn(db);}finally{db.close();}
+}
+async function list(db:AccountInventoryDb,spaceId:string){
+ return db.commands.where('spaceId').equals(spaceId).sortBy('sequence');
 }
 export const cloudInventoryCache={
- get:(actorId:string,spaceId:string)=>useDb(actorId,async db=>({
-  cached:await db.snapshots.get(spaceId), pending:await db.outbox.get(spaceId),
+ lockName:(actorId:string,spaceId:string)=>'ayn-ashyai-sync:'+backend()+':'+actorId+':'+spaceId,
+ async importLegacyPhoto(actorId:string,spaceId:string){
+  const p=await photoQueue.get(actorId,spaceId);
+  if(!p)return;
+  await withDb(actorId,db=>db.transaction('rw',db.commands,db.imported,async()=>{
+   if(await db.imported.get(p.photoId))return;
+   if(!await db.commands.where('id').equals(p.photoId).first())await db.commands.add(photoCommand(p));
+   await db.imported.add({id:p.photoId});
+  }));
+  // The marker persists even if the new queue drains before this cleanup succeeds.
+  await photoQueue.resolve(actorId,p);
+ },
+ list:(actorId:string,spaceId:string)=>withDb(actorId,db=>list(db,spaceId)),
+ save:(actorId:string,spaceId:string,snapshot:InventorySnapshot)=>withDb(actorId,db=>db.snapshots.put({spaceId,snapshot,fetchedAt:new Date().toISOString()})),
+ enqueue:(actorId:string,row:CloudCommand)=>withDb(actorId,db=>db.transaction('rw',db.commands,async()=>{
+  const existing=await db.commands.toArray();
+  if(existing.length>=MAX_PENDING_COMMANDS)throw new Error('Local queue is full');
+  if(existing.some(p=>p.spaceId===row.spaceId&&p.conflict))throw new Error('Queue blocked');
+  const bytes=existing.reduce((total,p)=>total+(p.kind==='photo'?p.payload.blob.size:0),0);
+  if(row.kind==='photo'&&bytes+row.payload.blob.size>MAX_PENDING_PHOTO_BYTES)throw new Error('Local photo queue is full');
+  await db.commands.add(row);
  })),
- save:(actorId:string,spaceId:string,snapshot:InventorySnapshot)=>useDb(actorId,db=>db.snapshots.put({spaceId,snapshot,fetchedAt:new Date().toISOString()})),
- enqueue:(actorId:string,op:PendingInventory)=>useDb(actorId,db=>db.outbox.add(op)),
- resolve:(actorId:string,op:PendingInventory,conflict:boolean)=>useDb(actorId,db=>db.transaction('rw',db.outbox,async()=>{
-  const current=await db.outbox.get(op.spaceId);
-  if(current?.operationId!==op.operationId)return;
-  if(conflict)await db.outbox.put({...current,conflict:true});
-  else await db.outbox.delete(op.spaceId);
+ resolve:(actorId:string,row:CloudCommand,conflict:boolean)=>withDb(actorId,db=>db.transaction('rw',db.commands,async()=>{
+  const current=await db.commands.where('id').equals(row.id).first();
+  if(current?.sequence===undefined)return;
+  if(conflict)await db.commands.update(current.sequence,{conflict:true});
+  else await db.commands.delete(current.sequence);
  })),
 };
