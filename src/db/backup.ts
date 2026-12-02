@@ -1,133 +1,53 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import type {
-  Belonging,
-  ContainmentNode,
-  MovementEvent,
-  PackingTemplate,
-  Space,
-  Trip,
-} from '../domain/types';
-import { db } from './dexie';
+import {strToU8,zipSync} from 'fflate';
+import {db,generateUuid} from './dexie';
+import {demoAssets} from './demoAssets';
+import {copyBackup,imageBytes,imageDataUrl,MAX_ARCHIVE_BYTES,readBackupArchive,validateManifest,type SpaceBackupManifest} from '../domain/backupManifest';
+export type {SpaceBackupManifest} from '../domain/backupManifest';
 
-export interface SpaceBackupManifest {
-  formatVersion: number;
-  exportedAt: string;
-  space: Space;
-  nodes: ContainmentNode[];
-  belongings: Belonging[];
-  movements: MovementEvent[];
-  trips: Trip[];
-  packingTemplates: PackingTemplate[];
-}
-
-function dataUrlToBytes(dataUrl: string): Uint8Array | null {
-  const parts = dataUrl.split(',');
-  if (parts.length !== 2) return null;
-  try {
-    const bin = atob(parts[1]);
-    const arr = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) {
-      arr[i] = bin.charCodeAt(i);
-    }
-    return arr;
-  } catch {
-    return null;
-  }
-}
-
-function bytesToBase64DataUrl(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return `data:image/jpeg;base64,${btoa(binary)}`;
-}
-
-/**
- * Exports the active space as a portable ZIP archive containing structured JSON
- * plus extracted photo files (`photos/<id>.jpg`) for zero vendor lock-in.
- */
-export async function exportSpaceToZip(spaceId: string): Promise<Blob> {
-  const space = await db.spaces.get(spaceId);
-  if (!space) throw new Error('Space not found');
-
-  const [nodes, belongings, movements, trips, packingTemplates] = await Promise.all([
-    db.nodes.where('spaceId').equals(spaceId).toArray(),
-    db.belongings.where('spaceId').equals(spaceId).toArray(),
-    db.movements.where('spaceId').equals(spaceId).toArray(),
-    db.trips.where('spaceId').equals(spaceId).toArray(),
-    db.packingTemplates.where('spaceId').equals(spaceId).toArray(),
+export async function exportSpaceToZip(spaceId:string):Promise<Blob>{
+ const source=await db.transaction('r',[db.spaces,db.nodes,db.belongings,db.movements,db.trips,db.packingTemplates],async()=>{
+  const space=await db.spaces.get(spaceId);if(!space)throw new Error('Space not found');
+  const [nodes,belongings,movements,trips,packingTemplates]=await Promise.all([
+   db.nodes.where('spaceId').equals(spaceId).toArray(),db.belongings.where('spaceId').equals(spaceId).toArray(),
+   db.movements.where('spaceId').equals(spaceId).toArray(),db.trips.where('spaceId').equals(spaceId).toArray(),
+   db.packingTemplates.where('spaceId').equals(spaceId).toArray(),
   ]);
-
-  const files: Record<string, Uint8Array> = {};
-
-  const portableBelongings = belongings.map((b) => ({
-    ...b,
-    photos: b.photos.map((p) => {
-      if (p.dataUrl.startsWith('data:image/')) {
-        const bytes = dataUrlToBytes(p.dataUrl);
-        if (bytes) {
-          const path = `photos/${p.id}.jpg`;
-          files[path] = bytes;
-          return { ...p, dataUrl: path, thumbUrl: path };
-        }
-      }
-      return p;
-    }),
-  }));
-
-  const manifest: SpaceBackupManifest = {
-    formatVersion: 1,
-    exportedAt: new Date().toISOString(),
-    space,
-    nodes,
-    belongings: portableBelongings,
-    movements,
-    trips,
-    packingTemplates,
-  };
-
-  files['inventory.json'] = strToU8(JSON.stringify(manifest, null, 2));
-  const zipped = zipSync(files, { level: 6 });
-  return new Blob([zipped.buffer as ArrayBuffer], { type: 'application/zip' });
+  return validateManifest({formatVersion:2,exportedAt:new Date().toISOString(),space:{...space,invitations:[]},nodes,belongings,movements,trips,packingTemplates});
+ });
+ const files:Record<string,Uint8Array>={};const seen=new Map<string,string>();let n=0,total=0;
+ async function extract(value:string):Promise<string>{
+  const old=seen.get(value);if(old)return old;
+  let bytes:Uint8Array;
+  if(value.startsWith('data:image/'))bytes=imageBytes(value);
+  else if(Object.hasOwn(demoAssets,value)){
+   const res=await fetch(demoAssets[value]);if(!res.ok)throw new Error('Sample image unavailable');
+   bytes=new Uint8Array(await res.arrayBuffer());imageDataUrl(bytes);
+  }else throw new Error('Unsupported photo reference');
+  total+=bytes.length;if(total>MAX_ARCHIVE_BYTES||n>=1999)throw new Error('Backup image limit exceeded');
+  const path='photos/p-'+(++n)+'.bin';files[path]=bytes;seen.set(value,path);return path;
+ }
+ const nodes=await Promise.all(source.nodes.map(async n=>({...n,photoUrl:n.photoUrl?await extract(n.photoUrl):undefined})));
+ const belongings=await Promise.all(source.belongings.map(async b=>({...b,photos:await Promise.all(b.photos.map(async p=>({...p,dataUrl:await extract(p.dataUrl),thumbUrl:await extract(p.thumbUrl)})))})));
+ const manifest:SpaceBackupManifest={...source,nodes,belongings};
+ files['inventory.json']=strToU8(JSON.stringify(manifest));
+ if(total+files['inventory.json'].length>MAX_ARCHIVE_BYTES)throw new Error('Backup exceeds size limit');
+ const zipped=zipSync(files,{level:6});
+ if(zipped.length>MAX_ARCHIVE_BYTES)throw new Error('Backup exceeds 50 MiB');
+ // Self-check the exported archive before handing it to the user.
+ readBackupArchive(zipped,demoAssets);
+ return new Blob([zipped.buffer as ArrayBuffer],{type:'application/zip'});
 }
-
-export async function importSpaceFromZip(file: File): Promise<Space> {
-  const buf = new Uint8Array(await file.arrayBuffer());
-  const entries = unzipSync(buf);
-  const manifestBytes = entries['inventory.json'];
-  if (!manifestBytes) {
-    throw new Error('Invalid backup archive: inventory.json not found');
-  }
-
-  const parsed = JSON.parse(strFromU8(manifestBytes)) as SpaceBackupManifest;
-  if (!parsed?.space?.id || !Array.isArray(parsed.belongings)) {
-    throw new Error('Invalid backup manifest format');
-  }
-
-  const restoredBelongings = parsed.belongings.map((b) => ({
-    ...b,
-    photos: (b.photos ?? []).map((p) => {
-      if (p.dataUrl.startsWith('photos/') && entries[p.dataUrl]) {
-        const url = bytesToBase64DataUrl(entries[p.dataUrl]);
-        return { ...p, dataUrl: url, thumbUrl: url };
-      }
-      return p;
-    }),
-  }));
-
-  await db.transaction(
-    'rw',
-    [db.spaces, db.nodes, db.belongings, db.movements, db.trips, db.packingTemplates],
-    async () => {
-      await db.spaces.put(parsed.space);
-      if (parsed.nodes?.length) await db.nodes.bulkPut(parsed.nodes);
-      if (restoredBelongings.length) await db.belongings.bulkPut(restoredBelongings);
-      if (parsed.movements?.length) await db.movements.bulkPut(parsed.movements);
-      if (parsed.trips?.length) await db.trips.bulkPut(parsed.trips);
-      if (parsed.packingTemplates?.length) await db.packingTemplates.bulkPut(parsed.packingTemplates);
-    },
-  );
-
-  return parsed.space;
+export async function importSpaceFromZip(file:File,ownerName='Me'){
+ if(file.size>MAX_ARCHIVE_BYTES)throw new Error('Archive exceeds 50 MiB');
+ const parsed=readBackupArchive(new Uint8Array(await file.arrayBuffer()),demoAssets);
+ const restored=validateManifest(copyBackup(parsed,generateUuid,ownerName));
+ await db.transaction('rw',[db.spaces,db.nodes,db.belongings,db.movements,db.trips,db.packingTemplates],async()=>{
+  await db.spaces.add(restored.space);
+  await db.nodes.bulkAdd(restored.nodes);
+  await db.belongings.bulkAdd(restored.belongings);
+  await db.movements.bulkAdd(restored.movements);
+  await db.trips.bulkAdd(restored.trips);
+  await db.packingTemplates.bulkAdd(restored.packingTemplates);
+ });
+ return restored.space;
 }

@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import {demoAssets} from './demoAssets';
 import {
   applyAllocationMove,
   buildNodesMap,
@@ -60,12 +61,12 @@ export class AynAshyaiDatabase extends Dexie {
 export const db = new AynAshyaiDatabase();
 
 // Generated local daylight photos (reliable bundled assets)
-const IMG_RED_KEY = '/src/assets/images/item_red_key_1795878543901.jpg';
-const IMG_CHARGER = '/src/assets/images/item_laptop_charger_1795878544470.jpg';
-const IMG_PASSPORT = '/src/assets/images/item_passport_wallet_1795878545306.jpg';
-const IMG_SUITCASE = '/src/assets/images/item_carryon_suitcase_1795878546728.jpg';
-const IMG_WARDROBE = '/src/assets/images/loc_cairo_wardrobe_1795878547806.jpg';
-const IMG_WINTER_BOX = '/src/assets/images/item_winter_box_1795878548378.jpg';
+const IMG_RED_KEY = demoAssets['/src/assets/images/item_red_key_1795878543901.jpg'];
+const IMG_CHARGER = demoAssets['/src/assets/images/item_laptop_charger_1795878544470.jpg'];
+const IMG_PASSPORT = demoAssets['/src/assets/images/item_passport_wallet_1795878545306.jpg'];
+const IMG_SUITCASE = demoAssets['/src/assets/images/item_carryon_suitcase_1795878546728.jpg'];
+const IMG_WARDROBE = demoAssets['/src/assets/images/loc_cairo_wardrobe_1795878547806.jpg'];
+const IMG_WINTER_BOX = demoAssets['/src/assets/images/item_winter_box_1795878548378.jpg'];
 
 export async function seedInitialDataIfEmpty(): Promise<void> {
   const existingCount = await db.spaces.count();
