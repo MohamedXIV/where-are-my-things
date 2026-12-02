@@ -1,6 +1,7 @@
 import type { InventorySnapshot, InventoryCommand, PendingInventory } from '../services/inventoryService';
 import type { PendingPhoto } from '../services/photoService';
 import type { TravelCommand } from '../services/travelService';
+import {localDetailsPatch} from './itemDetails';
 import {moveDestination} from './inventoryWrites';
 import { applyAllocationMove } from './containment';
 
@@ -40,6 +41,10 @@ export function projectInventory(base:InventorySnapshot,queue:CloudCommand[]):In
     if(next.items.some(i=>i.id===c.entityId))continue;
     next={...next,items:[...next.items,{id:c.entityId,name:c.name,...c.metadata,version:1,quantity:c.quantity,isContainer:false,allocations:[{id:row.id,nodeId:c.nodeId,state:c.nodeId?'stored':'unknown',lentTo:null,quantity:c.quantity}]}]};
    }
+  }else if(c.kind==='edit'){
+   const item=next.items.find(i=>i.id===c.itemId);
+   if(!item||item.version!==c.version||item.isContainer)break;
+   next={...next,items:next.items.map(i=>i.id===item.id?{...i,...localDetailsPatch(c.details),version:i.version+1}:i)};
   }else{
    const item=next.items.find(i=>i.id===c.itemId);
    // The server may already have applied this command after a lost response.

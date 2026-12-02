@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {Link,useLocation} from 'react-router-dom';
+import {cloudDetailId} from '../../domain/workspaceNavigation';
+import {CloudItemDetails} from './CloudItemDetails';
+import type {ItemDetails} from '../../domain/itemDetails';
 import { useTranslation } from 'react-i18next';
 import { formatBreadcrumb } from '../../domain/containment';
 import type { WorkspacePage } from '../../domain/workspaceNavigation';
@@ -28,6 +32,7 @@ const labels={
  ar:{travel:'تعديل رحلة',photo:'رفع صورة',title:'المقتنيات — نسخة تجريبية',refresh:'مزامنة وتحديث',cached:'آخر نسخة تم تنزيلها — قد تكون قديمة.',queued:'تعديلات محلية في انتظار التأكيد.',conflict:'تعارض في الإصدار أوقف القائمة. جميع التعديلات التابعة محفوظة للمراجعة.',discard:'تجاهل التعديل المتعارض',denied:'لم تعد لديك صلاحية الوصول.',error:'تعذرت المزامنة. التعديلات المعلقة محفوظة على هذا الجهاز.',localError:'التخزين المحلي غير متاح أو قائمة الانتظار ممتلئة أو متوقفة.',node:'إضافة مكان',item:'إضافة مقتنى',name:'الاسم',root:'بدون مكان أعلى / مكان غير معروف',quantity:'الكمية',add:'حفظ التعديل',empty:'لا توجد مقتنيات بعد',move:'نقل',destination:'الوجهة',loading:'جارٍ تحميل المقتنيات…',unknown:'غير معروف',lent:'معار',search:'البحث عن مقتنى'},
 } as const;
 export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;spaceId:string;canWrite:boolean;page:WorkspacePage}){
+ const detailId=cloudDetailId(useLocation().pathname);
  const language=useAppStore(s=>s.language);
  const t=labels[language];
  const {t:translate}=useTranslation();
@@ -115,6 +120,11 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   // Durable local enqueue is the receipt; a failed network replay is still pending.
   if(active.current){setMoveId('');void run(async()=>{setPending(await cache.list(actorId,spaceId));if(navigator.onLine)await synchronize();else setStale(true);});}
  }
+ const detailItem=snap?.items.find(i=>i.id===detailId);
+ async function editDetails(id:string,version:number,details:ItemDetails){
+  if(!detailItem||detailItem.id!==id||detailItem.version!==version||detailItem.isContainer)throw new Error('Item changed');
+  await capture({kind:'edit',itemId:id,version,details});
+ }
  const disabled=busy||blocked||travelPending||!canWrite||!snap||error==='denied';
  const locationOptions=<><option value="">{t.root}</option>{snap?.nodes.filter(n=>!snap.trips?.some(trip=>trip.bags.some(b=>b.nodeId===n.id))).map(n=><option key={n.id} value={n.id}>{location(n.id)}</option>)}</>;
  return <section className="space-y-4">
@@ -123,7 +133,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   {snap&&stale&&<p className="text-xs text-ink-muted">{t.cached}</p>}
   {confirmed&&pending.length>0&&<div className="rounded-xl bg-accent-soft p-3 text-sm space-y-2">
     <p>{pending.length} · {blocked?t.conflict:t.queued}</p>
-    <ol className="list-decimal ps-5 space-y-1 text-xs">{pending.slice(0,8).map(row=><li key={row.id}>{row.kind==='photo'?t.photo:row.kind==='travel'?t.travel:row.payload.command.kind==='create'?row.payload.command.name:t.move}{row.conflict?' — '+t.conflict:''}</li>)}</ol>
+    <ol className="list-decimal ps-5 space-y-1 text-xs">{pending.slice(0,8).map(row=><li key={row.id}>{row.kind==='photo'?t.photo:row.kind==='travel'?t.travel:row.payload.command.kind==='create'?row.payload.command.name:row.payload.command.kind==='edit'?translate('common.edit'):t.move}{row.conflict?' — '+t.conflict:''}</li>)}</ol>
     {pending.length>8&&<p className="text-xs">+{pending.length-8}</p>}
   </div>}
   {confirmed&&<ConflictReview rows={pending} archives={archives} canResolve={canWrite&&navigator.onLine&&!!navigator.locks&&error!=='denied'} busy={busy} onArchive={async(expectedIds)=>{
@@ -136,15 +146,16 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   }} />}
   {!snap?<p className="text-sm text-ink-muted">{busy?t.loading:''}</p>:<>
    {page==='home'&&<WorkspaceOverview snapshot={snap} canWrite={canWrite}/>}
-   {page==='search'&&readModel&&<InventorySearchView key={readModel.scope} model={readModel} renderResult={i=><div className="flex items-center gap-3 py-3 border-b border-border-hairline"><PhotoSurface alt={i.name} className="h-14 w-16 shrink-0 rounded-xl"/><div className="min-w-0 flex-1"><strong className="block text-sm">{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}{i.unit?' '+i.unit:''}</strong>{i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}</div>{canWrite&&<Button variant="outline" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>}/>}
-   {page==='items'&&<>
+   {page==='search'&&readModel&&<InventorySearchView key={readModel.scope} model={readModel} renderResult={i=><div className="flex items-center gap-3 py-3 border-b border-border-hairline"><PhotoSurface alt={i.name} className="h-14 w-16 shrink-0 rounded-xl"/><div className="min-w-0 flex-1"><Link className="block font-semibold text-sm hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}{i.unit?' '+i.unit:''}</Link>{i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}</div>{canWrite&&<Button variant="outline" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>}/>}
+   {page==='items'&&detailId&&(detailItem?<CloudItemDetails key={detailItem.id} actorId={actorId} spaceId={spaceId} item={detailItem} snapshot={snap} confirmedVersion={confirmed?.items.find(i=>i.id===detailItem.id)?.version} disabled={disabled} canWrite={canWrite} canMove={!detailItem.isContainer&&!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===detailItem.id&&e.state==='packed'))} onMove={()=>setMoveId(detailItem.id)} write={editDetails}/>:<p>{translate('common.noResults')} <Link to="/items">{translate('common.back')}</Link></p>)}
+   {page==='items'&&!detailId&&<>
    <Input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
    {snap.items.length===0&&<p className="text-sm text-ink-muted">{t.empty}</p>}
    {snap.items.length>0&&!snap.items.some(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))&&<p className="text-sm text-ink-muted">{translate('common.noResults')}</p>}
    {snap.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(i=><div key={i.id} className="rounded-2xl border border-border-hairline bg-surface overflow-hidden">
      <PhotoSurface alt={i.name} className="aspect-[4/3] w-full"/>
-     <div className="p-3 space-y-2"><div className="flex items-center justify-between gap-2"><strong>{i.name} · {i.quantity}</strong>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>
+     <div className="p-3 space-y-2"><div className="flex items-center justify-between gap-2"><Link className="font-semibold hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}</Link>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>
      {i.category&&<p className="text-xs text-ink-muted">{translate('categories.'+i.category)}{i.color?' · '+i.color:''}</p>}
      {i.tags?.length?<p className="text-xs text-ink-muted">{i.tags.join(' · ')}</p>:null}
      {i.description&&<p className="text-sm">{i.description}</p>}
@@ -154,7 +165,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
    {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
    {page==='trips'&&<TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />}
    {page==='capture'&&canWrite&&<CloudCaptureForm nodes={moveDestinations} disabled={disabled} write={capture}/>}
-   {(page==='capture'||page==='items')&&<PhotoAlpha actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!busy} items={snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo').length} enqueue={queuePhoto} />}
+   {(page==='capture'||page==='items')&&<PhotoAlpha actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!busy} items={detailId?snap.items.filter(i=>i.id===detailId):snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo').length} enqueue={queuePhoto} />}
    {(page==='items'||page==='search')&&item&&<SharedMoveDialog key={item.id} belonging={item} nodes={snap.nodes} destinations={moveDestinations} open={!!moveId} disabled={disabled||!canMove} onOpenChange={open=>{if(!open)setMoveId('');}} write={writeMove} />}
    {canWrite&&page==='locations'&&<form className="space-y-2 border-t border-border-hairline pt-3" onSubmit={e=>{e.preventDefault();void queue({kind:'create',entityId:crypto.randomUUID(),entityKind:'node',name:name.trim(),nodeId:nodeId||null,quantity:1});}}>
     <h2 className="font-semibold">{t.node}</h2>

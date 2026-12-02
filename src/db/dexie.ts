@@ -871,12 +871,14 @@ export async function updateBelongingDetails(
       'name' | 'nameAr' | 'description' | 'category' | 'tags' | 'color' | 'ownerLabel' | 'notes' | 'unit' | 'photos'
     >
   >,
+  expected?:{spaceId:string;version:number},
 ): Promise<void> {
-  const existing = await db.belongings.get(belongingId);
-  if (!existing) throw new Error('Belonging not found');
   const now = new Date().toISOString();
 
   await db.transaction('rw', [db.belongings, db.nodes, db.syncOutbox], async () => {
+    const existing=await db.belongings.get(belongingId);
+    if(!existing||existing.deletedAt)throw new Error('Belonging not found');
+    if(expected&&(existing.spaceId!==expected.spaceId||existing.version!==expected.version))throw new Error('Belonging changed');
     const updated: Belonging = {
       ...existing,
       ...patch,
