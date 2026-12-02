@@ -117,9 +117,11 @@ function FamilyWorkspace({ actorId,accountEmail,signingOut,signOutError,onSignOu
   function switchSpace(id: string) { setSelectedId(id); setInviteCode(''); setCopied(false); setEmail(''); }
   const section = 'rounded-2xl border border-border-hairline bg-surface p-4 space-y-3';
 
-  if (!ready) return <section className={section}>
+  if (!ready) return <main className="min-h-dvh bg-canvas text-ink p-5 grid place-items-center"><section className={section+ ' w-full max-w-md'}>
+    <Button variant="outline" disabled={signingOut} onClick={onSignOut}>{t.signOut}</Button>
     {error ? <><p role="alert">{t.error}</p><Button disabled={busy} onClick={() => void run(async () => { setSpaces(await accountService.bootstrap()); setReady(true); })}>{t.retry}</Button></> : <p role="status">{t.loading}</p>}
-  </section>;
+    {signOutError&&<p role="alert" className="text-sm text-red-600">{t.error}</p>}
+  </section></main>;
 
   return <AppShell mode="cloud" spaces={spaces} activeSpaceId={selected?.id??''} onSpaceChange={switchSpace} canCapture={canWrite} spaceSwitchDisabled={busy||signingOut}>
   {redirect&&<Navigate to={page==='items'?'/items':'/'} replace/>}
@@ -159,7 +161,7 @@ function FamilyWorkspace({ actorId,accountEmail,signingOut,signOutError,onSignOu
         <Input type="email" aria-label={t.email} placeholder={t.email} value={email} maxLength={254} required onChange={e => setEmail(e.target.value)} disabled={busy}/>
         <Select aria-label={t.role} value={role} disabled={busy} onChange={e => setRole(e.target.value as FamilyRole)}><option value="editor">{t.editor}</option><option value="viewer">{t.viewer}</option></Select>
         <Button type="submit" disabled={busy || !email.trim()}>{t.generate}</Button>
-        {inviteCode && <div className="rounded-xl bg-surface-subtle p-3 space-y-2">
+        {inviteCode && isOwner && <div className="rounded-xl bg-surface-subtle p-3 space-y-2">
           <p className="text-sm font-medium">{t.inviteCode}</p>
           <Input readOnly value={inviteCode} dir="ltr" aria-label={t.inviteCode} onFocus={e => e.currentTarget.select()}/>
           <p className="text-xs text-ink-muted">{t.shareHelp}</p>

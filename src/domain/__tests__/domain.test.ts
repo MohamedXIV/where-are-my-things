@@ -1,3 +1,5 @@
+import {workspacePage,effectiveWorkspacePage} from '../workspaceNavigation';
+import {formatBreadcrumb as formatSharedBreadcrumb} from '../containment';
 import {zipSync,strToU8} from 'fflate';
 import {copyBackup,readBackupArchive,validateManifest,imageDataUrl,MAX_IMAGE_BYTES} from '../backupManifest';
 import test from 'node:test';
@@ -384,4 +386,19 @@ test('conflict recovery only permits a definitively blocked head and the exact r
  assert.throws(()=>assertConflictArchive([cloudPhoto,head],[cloudPhoto.id,head.id]),/blocked head/);
  assert.throws(()=>assertConflictArchive([head,cloudPhoto],[head.id]),/Queue changed/);
  assert.throws(()=>assertConflictArchive([head,cloudPhoto],[cloudPhoto.id,head.id]),/Queue changed/);
+});
+
+test('cloud navigation supports all shared sections and blocks unsupported routes',()=>{
+ for(const path of ['/','/items','/capture','/locations','/trips','/search','/settings'])assert.ok(workspacePage(path));
+ assert.equal(workspacePage('/items/'),'items');
+ assert.equal(workspacePage('/items/legacy-demo-id'),null);
+ assert.equal(workspacePage('/__proto__'),null);
+ assert.equal(effectiveWorkspacePage('/capture',false),'items');
+ assert.equal(effectiveWorkspacePage('/capture',true),'capture');
+ assert.equal(effectiveWorkspacePage('/unknown',true),'home');
+});
+test('shared breadcrumb resolves minimal cloud node data without fake local records',()=>{
+ const nodes=new Map([['room',{id:'room',name:'Room',parentId:null}],['drawer',{id:'drawer',name:'Drawer',parentId:'room'}]]);
+ assert.equal(formatSharedBreadcrumb('drawer',nodes,'en'),'Room / Drawer');
+ assert.equal(formatSharedBreadcrumb('missing',nodes,'ar'),'');
 });

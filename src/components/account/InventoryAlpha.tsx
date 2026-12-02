@@ -90,7 +90,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   await enqueue(inventoryCommand(spaceId,crypto.randomUUID(),command));
  }
  async function queuePhoto(p:PendingPhoto){
-  if(!canWrite||blocked||!confirmed||error==='denied'||lock.current)throw new Error('Queue unavailable');
+  if(!active.current||!canWrite||blocked||travelPending||!confirmed||error==='denied'||lock.current)throw new Error('Queue unavailable');
   // Propagate enqueue errors to the photo form so it does not falsely report success.
   await cache.enqueue(actorId,photoCommand(p));
   if(active.current){setPending(await cache.list(actorId,spaceId));if(navigator.onLine)void run(synchronize);else setStale(true);}
@@ -123,6 +123,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
    <Input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
    {snap.items.length===0&&<p className="text-sm text-ink-muted">{t.empty}</p>}
+   {snap.items.length>0&&!snap.items.some(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))&&<p className="text-sm text-ink-muted">{translate('common.noResults')}</p>}
    {snap.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(i=><div key={i.id} className="rounded-2xl border border-border-hairline bg-surface overflow-hidden">
      <PhotoSurface alt={i.name} className="aspect-[4/3] w-full"/>
      <div className="p-3 space-y-2"><div className="flex items-center justify-between gap-2"><strong>{i.name} · {i.quantity}</strong>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);setSourceId(i.allocations[0]?.id??'');setTargetId('');setMoveQty('1');}}>{t.move}</Button>}</div>
