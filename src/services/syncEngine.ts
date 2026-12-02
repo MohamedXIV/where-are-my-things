@@ -1,5 +1,5 @@
 import { db } from '../db/dexie';
-import { detectVersionConflict } from '../domain/syncQueue';
+import { detectVersionConflict, getPushBlockReason, interruptedOperationPatch } from '../domain/syncQueue';
 import type { SyncOperation } from '../domain/types';
 import { platformAdapter } from '../platform/browserAdapter';
 import { useAppStore } from '../store/useAppStore';
@@ -12,96 +12,131 @@ export interface SyncRunSummary {
   pendingRemaining: number;
 }
 
-/**
- * Explicit offline synchronization engine between Dexie and Supabase.
- * - Preserves pending local operations across restarts.
- * - Never pretends a remote backend is connected when Supabase is unconfigured.
- * - Uses operationId idempotency and version conflict checks when pushing to Supabase.
- */
-export async function runSyncCycle(): Promise<SyncRunSummary> {
+const unresolvedStatuses: SyncOperation['status'][] = ['pending', 'failed', 'syncing', 'conflict'];
+let activeCycle: Promise<SyncRunSummary> | undefined;
+
+async function countUnresolved(): Promise<number> {
+  return db.syncOutbox.where('status').anyOf(unresolvedStatuses).count();
+}
+
+/** Coalesce concurrent triggers; Web Locks also coordinate tabs on the same origin. */
+export function runSyncCycle(): Promise<SyncRunSummary> {
+  if (activeCycle) return activeCycle;
+  const work = typeof navigator !== 'undefined' && navigator.locks
+    ? navigator.locks.request('ayn-ashyai-sync-outbox', () => performSyncCycle(true))
+    : performSyncCycle(false);
+  activeCycle = work.finally(() => { activeCycle = undefined; });
+  return activeCycle;
+}
+
+async function performSyncCycle(exclusiveAcrossTabs: boolean): Promise<SyncRunSummary> {
   const store = useAppStore.getState();
+  const mode = isSupabaseConfigured && supabase ? 'supabase' : 'local';
+  const summary = async (processed = 0): Promise<SyncRunSummary> => ({
+    mode, processed,
+    conflicts: await db.syncOutbox.where('status').equals('conflict').count(),
+    pendingRemaining: await countUnresolved(),
+  });
 
-  if (!platformAdapter.isOnline()) {
-    store.setSyncStatus('offline');
-    const pending = await db.syncOutbox.where('status').equals('pending').count();
-    return { mode: isSupabaseConfigured ? 'supabase' : 'local', processed: 0, conflicts: 0, pendingRemaining: pending };
-  }
+  try {
+    if (!platformAdapter.isOnline()) {
+      store.setSyncStatus('offline');
+      return await summary();
+    }
+    if (mode === 'local' || !supabase) {
+      store.setSyncStatus('idle', null);
+      return await summary();
+    }
 
-  const pendingOps = await db.syncOutbox
-    .where('status')
-    .anyOf(['pending', 'failed'])
-    .sortBy('createdAt');
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (!sessionData.session) {
+      store.setSyncStatus('idle');
+      return await summary();
+    }
 
-  // Local Mode: keep honest local-first persistence without faking a remote sync
-  if (!isSupabaseConfigured || !supabase) {
-    store.setSyncStatus('synced', new Date().toISOString());
-    return {
-      mode: 'local',
-      processed: 0,
-      conflicts: 0,
-      pendingRemaining: pendingOps.length,
-    };
-  }
+    // Only recover abandoned claims when cross-tab exclusion is guaranteed.
+    // Never automatically replay a request with an unknown remote outcome.
+    if (exclusiveAcrossTabs) {
+      await db.syncOutbox.where('status').equals('syncing').modify(interruptedOperationPatch());
+    }
 
-  store.setSyncStatus('syncing');
+    const pendingOps = await db.syncOutbox.where('status')
+      .anyOf(['pending', 'failed']).sortBy('createdAt');
 
-  const { data: sessionData } = await supabase.auth.getSession();
-  if (!sessionData.session) {
-    store.setSyncStatus('idle');
-    return { mode: 'supabase', processed: 0, conflicts: 0, pendingRemaining: pendingOps.length };
-  }
+    // Preserve causal order conservatively until entity-level dependencies and
+    // reconciliation are implemented. Existing conflicts require review.
+    const blocked = await db.syncOutbox.where('status').anyOf(['conflict', 'syncing']).count();
+    if (blocked) {
+      store.setSyncStatus('conflict');
+      return await summary();
+    }
 
-  let processed = 0;
-  let conflicts = 0;
+    store.setSyncStatus('syncing');
+    let processed = 0;
+    for (const op of pendingOps) {
+      const reason = getPushBlockReason(op);
+      if (reason) {
+        await db.syncOutbox.update(op.operationId, { status: 'failed', lastError: reason });
+        break;
+      }
 
-  for (const op of pendingOps) {
-    try {
-      await db.syncOutbox.update(op.operationId, { status: 'syncing' });
-      const result = await pushOperationToSupabase(op);
-      if (result === 'conflict') {
-        conflicts += 1;
+      // Atomically claim the operation even on platforms without Web Locks.
+      const claimed = await db.transaction('rw', db.syncOutbox, async () => {
+        const current = await db.syncOutbox.get(op.operationId);
+        if (!current || !['pending', 'failed'].includes(current.status)) return false;
+        await db.syncOutbox.update(op.operationId, { status: 'syncing' });
+        return true;
+      });
+      if (!claimed) break;
+
+      try {
+        const result = await pushOperationToSupabase(op);
+        if (result === 'conflict') {
+          await db.syncOutbox.update(op.operationId, {
+            status: 'conflict',
+            lastError: 'Remote record changed by another family member',
+          });
+          break;
+        }
+        await db.syncOutbox.update(op.operationId, { status: 'synced', lastError: undefined });
+        processed += 1;
+      } catch (err) {
+        // A network or persistence failure can leave the remote outcome unknown.
+        // Do not replay blindly until operation-level reconciliation is implemented.
         await db.syncOutbox.update(op.operationId, {
           status: 'conflict',
-          lastError: 'Remote record changed by another family member',
+          retryCount: op.retryCount + 1,
+          lastError: err instanceof Error ? err.message : 'Sync push requires reconciliation',
         });
-      } else {
-        processed += 1;
-        await db.syncOutbox.update(op.operationId, { status: 'synced' });
+        break;
       }
-    } catch (err) {
-      await db.syncOutbox.update(op.operationId, {
-        status: 'failed',
-        retryCount: op.retryCount + 1,
-        lastError: err instanceof Error ? err.message : 'Sync push failed',
-      });
     }
+
+    const result = await summary(processed);
+    // This engine is push-only. Never advertise complete cloud synchronization.
+    store.setSyncStatus(result.conflicts > 0 ? 'conflict' : result.pendingRemaining > 0 ? 'error' : 'partial');
+    return result;
+  } catch (error) {
+    store.setSyncStatus('error');
+    throw error;
   }
-
-  const remaining = await db.syncOutbox.where('status').anyOf(['pending', 'failed']).count();
-  store.setSyncStatus(
-    conflicts > 0 ? 'conflict' : remaining > 0 ? 'error' : 'synced',
-    new Date().toISOString(),
-  );
-
-  return {
-    mode: 'supabase',
-    processed,
-    conflicts,
-    pendingRemaining: remaining,
-  };
 }
 
 async function pushOperationToSupabase(op: SyncOperation): Promise<'ok' | 'conflict'> {
-  if (!supabase) return 'ok';
+  if (!supabase) throw new Error('Supabase is not configured');
+  const blockReason = getPushBlockReason(op);
+  if (blockReason) throw new Error(blockReason);
 
   if (op.entityType === 'movement' && op.action === 'move') {
     const p = op.payload;
-    const { data: remoteRow } = await supabase
+    const { data: remoteRow, error: readError } = await supabase
       .from('belongings')
       .select('version')
       .eq('id', op.entityId)
       .maybeSingle();
 
+    if (readError) throw readError;
     const conflictCheck = detectVersionConflict(op, remoteRow?.version ?? null);
     if (conflictCheck.hasConflict) {
       return 'conflict';
@@ -142,48 +177,17 @@ async function pushOperationToSupabase(op: SyncOperation): Promise<'ok' | 'confl
     return 'ok';
   }
 
-  if (op.entityType === 'belonging' && op.action === 'upsert') {
-    const p = op.payload;
-    const { data: remoteRow } = await supabase
-      .from('belongings')
-      .select('version')
-      .eq('id', op.entityId)
-      .maybeSingle();
-
-    const conflictCheck = detectVersionConflict(op, remoteRow?.version ?? null);
-    if (conflictCheck.hasConflict) {
-      return 'conflict';
-    }
-
-    const { error } = await supabase.from('belongings').upsert({
-      id: p.id,
-      space_id: op.spaceId,
-      name: p.name,
-      name_ar: p.nameAr ?? null,
-      description: p.description ?? null,
-      category: p.category ?? 'other',
-      tags: p.tags ?? [],
-      color: p.color ?? null,
-      tracking_mode: p.trackingMode ?? 'individual',
-      total_quantity: Number(p.totalQuantity ?? 1),
-      unit: p.unit ?? null,
-      is_container: Boolean(p.isContainer),
-      container_node_id: p.containerNodeId ?? null,
-      owner_label: p.ownerLabel ?? null,
-      notes: p.notes ?? null,
-      version: Number(p.version ?? 1),
-    });
-    if (error) throw error;
-    return 'ok';
-  }
-
   if (op.entityType === 'belonging' && op.action === 'delete') {
     const { error } = await supabase
       .from('belongings')
       .update({ deleted_at: op.payload.deletedAt ?? new Date().toISOString() })
-      .eq('id', op.entityId);
+      .eq('id', op.entityId)
+      .eq('space_id', op.spaceId)
+      .select('id')
+      .single();
     if (error) throw error;
+    return 'ok';
   }
 
-  return 'ok';
+  throw new Error('Unsupported sync operation');
 }

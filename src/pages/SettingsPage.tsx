@@ -50,7 +50,7 @@ export function SettingsPage() {
   const activeSpace = spaces.find((s) => s.id === activeSpaceId) ?? spaces[0];
   const pendingOpsCount =
     useLiveQuery(
-      () => db.syncOutbox.where('status').anyOf(['pending', 'failed', 'conflict']).count(),
+      () => db.syncOutbox.where('status').anyOf(['pending', 'failed', 'syncing', 'conflict']).count(),
       [],
     ) ?? 0;
 
@@ -83,13 +83,18 @@ export function SettingsPage() {
 
   const handleSyncNow = async () => {
     setBusy(true);
-    const result = await runSyncCycle();
-    setBusy(false);
-    setStatusMessage(
-      result.mode === 'local'
+    try {
+      const result = await runSyncCycle();
+      setStatusMessage(result.mode === 'local'
         ? t('app.localModeDesc')
-        : `Synced ${result.processed} operation(s), ${result.conflicts} conflict(s).`,
-    );
+        : language === 'ar'
+          ? `تم رفع ${result.processed} عملية، والمتبقي ${result.pendingRemaining}، والتعارضات ${result.conflicts}. المزامنة الكاملة غير متاحة بعد.`
+          : `Pushed ${result.processed} operation(s); ${result.pendingRemaining} unresolved, ${result.conflicts} conflicts. Full sync is not available yet.`);
+    } catch {
+      setStatusMessage(language === 'ar' ? 'تعذرت المزامنة. تغييراتك المحلية محفوظة.' : 'Sync failed. Local changes are preserved.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleGoogleSignIn = async () => {
