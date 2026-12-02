@@ -26,7 +26,7 @@ src/
 │   └── browserAdapter.ts # Web/PWA & Capacitor bridge implementation (EXIF-stripping Canvas compression)
 ├── services/
 │   ├── supabase.ts       # Optional Supabase client initialization & Local Mode detection
-│   ├── syncEngine.ts     # Incremental outbox push/pull sync with retry & conflict state
+│   ├── syncEngine.ts     # Incomplete push sync; pull and reconciliation remain release gates
 │   └── aiService.ts      # Replaceable Gemini AI service invoking Supabase Edge Function
 ├── store/
 │   └── useAppStore.ts    # Zustand UI state (activeSpaceId, theme, language, syncStatus)
@@ -55,8 +55,8 @@ supabase/
    ```bash
    supabase db push
    ```
-   using `supabase/migrations/202611280001_initial_schema.sql`.
-3. Enable **Google** provider under **Authentication → Providers** and add your web URL and Capacitor deep link (`com.aynashyai.app://auth-callback`) to **Redirect URLs**.
+   using the timestamped migrations in `supabase/migrations/`. Both match the remote development project's recorded migration history. Verify with `supabase migration list` before pushing. **Client access is intentionally revoked at this stage**; do not configure real household accounts or deploy a cloud-enabled frontend until #8, #9 and #7 pass their release gates. The legacy move RPC is disabled; `move_belonging_v2` needs a later client integration and authorization migration.
+3. After authentication and authorization release gates pass, enable **Google** provider under **Authentication → Providers** and add your web URL and Capacitor deep link (`com.aynashyai.app://auth-callback`) to **Redirect URLs**.
 4. Set client environment variables in `.env.local` (or Vercel project settings):
    ```env
    VITE_SUPABASE_URL="https://YOUR-PROJECT.supabase.co"
