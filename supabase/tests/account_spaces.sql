@@ -1,0 +1,56 @@
+-- Rollback-only account API smoke test. Run as an administrator on a development database.
+do $test$
+declare a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); sid uuid; pid uuid; tok text; items jsonb; rejected boolean;
+begin
+ begin
+ insert into auth.users(id,email,aud,role,email_confirmed_at) values(a,a||'@example.invalid','authenticated','authenticated',now()),(b,b||'@example.invalid','authenticated','authenticated',now()),(c,c||'@example.invalid','authenticated','authenticated',now());
+ perform set_config('request.jwt.claim.sub',a::text,true);
+ set local role authenticated;
+ items:=public.account_bootstrap();
+ if jsonb_array_length(items)<>1 or items->0->>'role'<>'owner' then raise exception 'Personal bootstrap failed'; end if;
+ pid:=(items->0->>'id')::uuid;
+ if (public.account_bootstrap()->0->>'id')::uuid<>pid then raise exception 'Duplicate personal space'; end if;
+ sid:=public.create_family_space('Test family');
+ if jsonb_array_length(public.account_spaces())<>2 then raise exception 'Owner listing failed'; end if;
+ rejected:=false;
+ begin perform public.create_space_invite(pid,b||'@example.invalid','editor'); exception when insufficient_privilege then rejected:=true; end;
+ if not rejected then raise exception 'Personal invite allowed'; end if;
+ tok:=public.create_space_invite(sid,b||'@example.invalid','editor')->>'token';
+ perform set_config('request.jwt.claim.sub',c::text,true);
+ if jsonb_array_length(public.account_spaces())<>0 then raise exception 'Outsider can list spaces'; end if;
+ rejected:=false;
+ begin perform public.accept_space_invite(tok); exception when invalid_parameter_value then rejected:=true; end;
+ if not rejected then raise exception 'Wrong email accepted'; end if;
+ perform set_config('request.jwt.claim.sub',b::text,true);
+ if public.accept_space_invite(tok)<>sid then raise exception 'Invite failed'; end if;
+ if jsonb_array_length(public.account_spaces())<>2 or not exists(select 1 from jsonb_array_elements(public.account_spaces()) x where x->>'id'=sid::text and x->>'role'='editor') then raise exception 'Editor membership failed'; end if;
+ rejected:=false;
+ begin perform public.accept_space_invite(tok); exception when invalid_parameter_value then rejected:=true; end;
+ if not rejected then raise exception 'Replay accepted'; end if;
+ rejected:=false;
+ begin perform public.create_space_invite(sid,c||'@example.invalid','viewer'); exception when insufficient_privilege then rejected:=true; end;
+ if not rejected then raise exception 'Editor invited member'; end if;
+ rejected:=false;
+ begin perform public.set_family_member_role(sid,b,'viewer'); exception when insufficient_privilege then rejected:=true; end;
+ if not rejected then raise exception 'Editor changed role'; end if;
+ rejected:=false;
+ begin perform count(*) from public.spaces; exception when insufficient_privilege then rejected:=true; end;
+ if not rejected then raise exception 'Direct table access opened'; end if;
+ perform set_config('request.jwt.claim.sub',a::text,true);
+ perform public.set_family_member_role(sid,b,'viewer');
+ rejected:=false;
+ begin perform public.set_family_member_role(sid,a,'viewer'); exception when invalid_parameter_value then rejected:=true; end;
+ if not rejected then raise exception 'Owner demoted'; end if;
+ perform set_config('request.jwt.claim.sub',b::text,true);
+ if not exists(select 1 from jsonb_array_elements(public.account_spaces()) x where x->>'id'=sid::text and x->>'role'='viewer') then raise exception 'Viewer role not reflected'; end if;
+ reset role;
+ set local role anon;
+ rejected:=false;
+ begin perform public.account_spaces(); exception when insufficient_privilege then rejected:=true; end;
+ if not rejected then raise exception 'Anonymous API access'; end if;
+ reset role;
+ raise exception using errcode='ZX001',message='Rollback fixtures';
+ exception when sqlstate 'ZX001' then null;
+ end;
+end $test$;
+select 'passed' as result,'bootstrap, repeat bootstrap, owner listing, personal invite denial, outsider isolation, wrong email denial, invite acceptance, editor listing, replay denial, editor invite denial, editor role denial, direct table denial, owner role change, owner protection, viewer listing, anonymous denial' as checks;
