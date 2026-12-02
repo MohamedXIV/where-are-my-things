@@ -5,12 +5,13 @@ import type {ConflictArchive} from '../../db/cloudInventoryCache';
 import type {CloudCommand} from '../../domain/cloudQueue';
 import {useAppStore} from '../../store/useAppStore';
 
-export function ConflictReview({rows,archives,canResolve,busy,onArchive}:{rows:CloudCommand[];archives:ConflictArchive[];canResolve:boolean;busy:boolean;onArchive:()=>Promise<void>}){
+export function ConflictReview({rows,archives,canResolve,busy,onArchive}:{rows:CloudCommand[];archives:ConflictArchive[];canResolve:boolean;busy:boolean;onArchive:(expectedIds:string[])=>Promise<void>}){
  const ar=useAppStore(s=>s.language)==='ar';
- const [review,setReview]=useState(false);
+ const [review,setReview]=useState<string[]|null>(null);
  const [error,setError]=useState(false);
  const head=rows[0];
  const ready=!!head?.conflict;
+ const unchanged=!!review&&review.length===rows.length&&rows.every((row,i)=>row.id===review[i]);
  const describe=(row:CloudCommand)=>row.kind==='photo'?(ar?'صورة':'Photo')+' · '+row.payload.itemId:row.kind==='travel'?row.payload.kind+' · '+row.payload.tripId:row.payload.command.kind==='create'?row.payload.command.name: (ar?'نقل':'Move')+' · '+row.payload.command.itemId+' × '+row.payload.command.quantity;
  async function download(a:ConflictArchive){
   setError(false);
@@ -33,11 +34,12 @@ export function ConflictReview({rows,archives,canResolve,busy,onArchive}:{rows:C
    <p className="text-sm">{ar?'لم يطبق الخادم العملية المتعارضة. يمكنك حفظ القائمة المعلقة في أرشيف استرداد محلي ثم إعادة إدخال التعديلات المطلوبة بعد مراجعة الحالة الحالية.':'The server rejected a conflicting command. You can preserve the pending queue in a local recovery archive, then manually re-enter needed changes after reviewing the current state.'}</p>
    {!ready&&<p className="text-xs">{ar?'حدّث المزامنة أولًا لتأكيد العمليات السابقة.':'Refresh sync first to confirm the preceding commands.'}</p>}
    {!canResolve&&<p className="text-xs">{ar?'الاسترداد الآمن يحتاج صلاحية كتابة واتصالًا ومتصفحًا يدعم Web Locks.':'Safe recovery requires write access, connectivity and Web Locks support.'}</p>}
-   <Button variant="outline" disabled={busy||!ready||!canResolve} onClick={()=>setReview(v=>!v)}>{ar?'مراجعة قائمة الانتظار':'Review pending queue'}</Button>
-   {review&&<div className="space-y-2">
+   <Button variant="outline" disabled={busy||!ready||!canResolve} onClick={()=>setReview(rows.map(row=>row.id))}>{ar?'مراجعة قائمة الانتظار':'Review pending queue'}</Button>
+   {review&&!unchanged&&<p role="status" className="text-xs">{ar?'تغيرت القائمة. راجعها مرة أخرى.':'The queue changed. Review it again.'}</p>}
+   {review&&unchanged&&<div className="space-y-2">
     <ol className="list-decimal ps-5 text-xs max-h-56 overflow-auto">{rows.map(row=><li key={row.id}>{describe(row)}</li>)}</ol>
     <p className="text-xs">{ar?'سيتم إيقاف إرسال جميع العمليات المذكورة وحفظ نسخة كاملة منها، بما فيها الصور، محليًا. لن يتم التراجع عن أي تغييرات مؤكدة على الخادم.':'All listed commands will stop replaying and be preserved locally, including photo bytes. This does not undo confirmed server changes.'}</p>
-    <Button disabled={busy||!ready||!canResolve} onClick={()=>{void onArchive().then(()=>setReview(false)).catch(()=>setError(true));}}>{ar?'تأكيد الأرشفة وإيقاف الإرسال':'Confirm archive and stop replay'}</Button>
+    <Button disabled={busy||!ready||!canResolve} onClick={()=>{void onArchive(review).then(()=>setReview(null)).catch(()=>setError(true));}}>{ar?'تأكيد الأرشفة وإيقاف الإرسال':'Confirm archive and stop replay'}</Button>
    </div>}
   </>}
   {archives.map(a=><div key={a.id} className="rounded-lg bg-surface-subtle p-2 text-sm space-y-1">

@@ -106,9 +106,13 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
     <ol className="list-decimal ps-5 space-y-1 text-xs">{pending.slice(0,8).map(row=><li key={row.id}>{row.kind==='photo'?t.photo:row.kind==='travel'?t.travel:row.payload.command.kind==='create'?row.payload.command.name:t.move}{row.conflict?' — '+t.conflict:''}</li>)}</ol>
     {pending.length>8&&<p className="text-xs">+{pending.length-8}</p>}
   </div>}
-  {confirmed&&<ConflictReview rows={pending} archives={archives} canResolve={canWrite&&navigator.onLine&&!!navigator.locks&&error!=='denied'} busy={busy} onArchive={async()=>{
+  {confirmed&&<ConflictReview rows={pending} archives={archives} canResolve={canWrite&&navigator.onLine&&!!navigator.locks&&error!=='denied'} busy={busy} onArchive={async(expectedIds)=>{
    if(lock.current||!canWrite||!active.current)throw new Error('Recovery unavailable');
-   await run(async()=>{await archiveBlockedQueue(actorId,spaceId,pending.map(row=>row.id),()=>active.current);await synchronize();});
+   lock.current=true;setBusy(true);setError(null);
+   try{
+    await archiveBlockedQueue(actorId,spaceId,expectedIds,()=>active.current);
+    if(active.current){setPending(await cache.list(actorId,spaceId));setArchives(await cache.listArchives(actorId,spaceId));await synchronize();}
+   }finally{lock.current=false;if(active.current)setBusy(false);}
   }} />}
   {!snap?<p className="text-sm text-ink-muted">{busy?t.loading:''}</p>:<>
    <Input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/>
