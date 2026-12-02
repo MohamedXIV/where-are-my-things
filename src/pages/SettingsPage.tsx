@@ -21,7 +21,7 @@ import {
   createSpace,
   db,
   inviteMemberToSpace,
-  resetDemoDatabase,
+  createPersonalWorkspace,
   updateMemberRole,
 } from '../db/dexie';
 import type { SpaceRole, ThemeMode } from '../domain/types';
@@ -136,12 +136,15 @@ export function SettingsPage() {
     }
   };
 
-  const handleResetDemo = async () => {
+  const handleCreatePersonal = async () => {
     setBusy(true);
-    await resetDemoDatabase();
-    setActiveSpaceId('space-family-cairo');
-    setBusy(false);
-    setStatusMessage('Sample data restored');
+    try {
+      const created=await createPersonalWorkspace(activeUserName|| (language==='ar'?'أنا':'Me'));
+      setActiveSpaceId(created.id);
+      setStatusMessage(language==='ar'?'تم إنشاء مساحة شخصية فارغة دون حذف أي بيانات.':'Created an empty personal workspace. Existing data was preserved.');
+    } catch {
+      setStatusMessage(language==='ar'?'تعذر إنشاء المساحة.':'Could not create workspace.');
+    } finally {setBusy(false);}
   };
 
   return (
@@ -396,9 +399,9 @@ export function SettingsPage() {
             />
           </label>
 
-          <Button variant="ghost" disabled={busy} onClick={() => void handleResetDemo()}>
+          <Button variant="ghost" disabled={busy} onClick={() => void handleCreatePersonal()}>
             <RotateCcw className="w-4 h-4" />
-            <span>{t('settings.resetDemo')}</span>
+            <span>{language==='ar'?'مساحة شخصية جديدة':'New personal workspace'}</span>
           </Button>
         </div>
       </section>

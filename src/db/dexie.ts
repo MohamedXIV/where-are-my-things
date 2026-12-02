@@ -1388,19 +1388,28 @@ export async function updateMemberRole(
   });
 }
 
-export async function resetDemoDatabase(): Promise<void> {
-  await db.transaction(
-    'rw',
-    [db.spaces, db.nodes, db.belongings, db.movements, db.trips, db.packingTemplates, db.syncOutbox],
-    async () => {
-      await db.spaces.clear();
-      await db.nodes.clear();
-      await db.belongings.clear();
-      await db.movements.clear();
-      await db.trips.clear();
-      await db.packingTemplates.clear();
-      await db.syncOutbox.clear();
-    },
-  );
-  await seedInitialDataIfEmpty();
+/** First-run initialization is atomic; existing data is never replaced. */
+export async function initializeLocalWorkspace(mode:'personal'|'demo',ownerName:string):Promise<Space>{
+ return db.transaction('rw',[db.spaces,db.nodes,db.belongings,db.movements,db.trips,db.packingTemplates],async()=>{
+  const existing=await db.spaces.toArray();
+  if(existing.length)return existing[0];
+  if(mode==='demo'){
+   await seedInitialDataIfEmpty();
+   const sample=await db.spaces.get('space-family-cairo');
+   if(!sample)throw new Error('Sample workspace unavailable');
+   return sample;
+  }
+  return createPersonalWorkspace(ownerName);
+ });
+}
+
+export async function createPersonalWorkspace(ownerName:string):Promise<Space>{
+ const now=new Date().toISOString();
+ const space:Space={
+  id:generateUuid(),name:'My things',nameAr:'أشيائي',isPersonal:true,
+  members:[{id:generateUuid(),userId:'user-local',displayName:ownerName.trim()||'Local user',email:'',role:'owner',joinedAt:now}],
+  invitations:[],version:1,createdAt:now,updatedAt:now,
+ };
+ await db.spaces.add(space);
+ return space;
 }

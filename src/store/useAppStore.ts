@@ -34,15 +34,15 @@ export function applyThemeToDocument(theme: ThemeMode) {
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
-      activeSpaceId: 'space-family-cairo',
+      activeSpaceId: '',
       language: getInitialLanguage(),
       theme: 'light',
-      activeUserName: 'Omar',
-      activeUserEmail: 'omar@family.local',
-      recentNodeIds: ['node-bedside-d1', 'node-wardrobe-upper', 'node-living-media'],
+      activeUserName: '',
+      activeUserEmail: '',
+      recentNodeIds: [],
       syncStatus: 'idle',
       lastSyncedAt: null,
-      setActiveSpaceId: (activeSpaceId) => set({ activeSpaceId }),
+      setActiveSpaceId: (activeSpaceId) => set((state) => ({ activeSpaceId, recentNodeIds:state.activeSpaceId===activeSpaceId?state.recentNodeIds:[] })),
       setLanguage: (language) => {
         setAppLanguage(language);
         set({ language });
