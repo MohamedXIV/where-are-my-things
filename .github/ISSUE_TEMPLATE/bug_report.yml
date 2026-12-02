@@ -1,0 +1,30 @@
+name: Bug report
+description: Report unexpected behavior
+title: "[Bug]: "
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use fictional data only. Never attach private photos or backups.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Desktop browser
+        - Mobile browser / PWA
+        - Android / Capacitor
+        - Other
+  - type: textarea
+    id: context
+    attributes:
+      label: App version, language, network state and additional context
