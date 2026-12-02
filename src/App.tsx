@@ -16,6 +16,8 @@ import { TripDetailPage } from './pages/TripDetailPage';
 import { TripsPage } from './pages/TripsPage';
 import { platformAdapter } from './platform/browserAdapter';
 import { runSyncCycle } from './services/syncEngine';
+import { isSupabaseConfigured } from './services/supabase';
+import { CloudAccountGate } from './components/account/CloudAccountGate';
 import { applyThemeToDocument, useAppStore } from './store/useAppStore';
 
 const queryClient = new QueryClient({
@@ -28,6 +30,11 @@ const queryClient = new QueryClient({
 });
 
 export default function App() {
+  // Never mount the local demo or run its outbox under a real account.
+  return isSupabaseConfigured ? <CloudAccountGate /> : <LocalApp />;
+}
+
+function LocalApp() {
   const [ready, setReady] = useState(false);
   const theme = useAppStore((s) => s.theme);
 
