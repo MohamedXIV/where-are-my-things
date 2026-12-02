@@ -1,5 +1,10 @@
 import { formatBreadcrumb } from './containment';
-import type { Belonging, ContainmentNode } from './types';
+import type { Belonging, ItemAllocation } from './types';
+
+export type SearchNode={id:string;parentId:string|null;name:string;nameAr?:string|null};
+export type SearchableBelonging=Pick<Belonging,'id'|'name'|'nameAr'|'deletedAt'|'description'|'color'|'notes'|'ownerLabel'> & {
+ tags?:readonly string[];category?:string;allocations:readonly Pick<ItemAllocation,'nodeId'|'state'>[];
+};
 
 const ARABIC_DIACRITICS_REGEX = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
 
@@ -81,19 +86,19 @@ export function tokenizeQuery(query: string): string[] {
   return meaningful.length > 0 ? meaningful : rawTokens;
 }
 
-export interface SearchMatch {
-  belonging: Belonging;
+export interface SearchMatch<T extends SearchableBelonging=Belonging> {
+  belonging: T;
   score: number;
   matchedFields: string[];
   primaryBreadcrumbEn: string;
   primaryBreadcrumbAr: string;
 }
 
-export function searchInventory(
+export function searchInventory<T extends SearchableBelonging>(
   query: string,
-  belongings: Belonging[],
-  nodesMap: Map<string, ContainmentNode>,
-): SearchMatch[] {
+  belongings: readonly T[],
+  nodesMap: ReadonlyMap<string,SearchNode>,
+): SearchMatch<T>[] {
   const tokens = tokenizeQuery(query);
   const activeBelongings = belongings.filter((b) => !b.deletedAt);
 
@@ -110,7 +115,7 @@ export function searchInventory(
     });
   }
 
-  const results: SearchMatch[] = [];
+  const results: SearchMatch<T>[] = [];
 
   for (const b of activeBelongings) {
     const primaryNodeId = b.allocations.find((a) => a.state === 'stored')?.nodeId ?? null;
@@ -123,9 +128,9 @@ export function searchInventory(
 
     const fields: Array<{ label: string; weight: number; text: string }> = [
       { label: 'name', weight: 10, text: normalizeSearchText(`${b.name} ${b.nameAr ?? ''}`) },
-      { label: 'tags', weight: 7, text: normalizeSearchText(b.tags.join(' ')) },
+      { label: 'tags', weight: 7, text: normalizeSearchText((b.tags??[]).join(' ')) },
       { label: 'color', weight: 6, text: normalizeSearchText(b.color ?? '') },
-      { label: 'category', weight: 5, text: normalizeSearchText(b.category) },
+      { label: 'category', weight: 5, text: normalizeSearchText(b.category??'') },
       { label: 'location', weight: 6, text: normalizeSearchText(`${allBreadcrumbsEn} ${allBreadcrumbsAr}`) },
       { label: 'description', weight: 4, text: normalizeSearchText(`${b.description ?? ''} ${b.notes ?? ''}`) },
       { label: 'owner', weight: 4, text: normalizeSearchText(b.ownerLabel ?? '') },

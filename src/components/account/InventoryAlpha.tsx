@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatBreadcrumb } from '../../domain/containment';
 import type { WorkspacePage } from '../../domain/workspaceNavigation';
+import { InventorySearchView } from '../search/InventorySearchView';
+import { cloudInventoryReadModel } from '../../domain/inventoryReadModel';
 import { WorkspaceOverview } from './WorkspaceOverview';
 import { PhotoSurface } from '../items/PhotoSurface';
 import { Button } from '../ui/button';
@@ -30,6 +32,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  const [pending,setPending]=useState<CloudCommand[]>([]);
  const [archives,setArchives]=useState<ConflictArchive[]>([]);
  const snap=useMemo(()=>confirmed?projectInventory(confirmed,pending):null,[confirmed,pending]);
+ const readModel=useMemo(()=>snap?cloudInventoryReadModel(actorId,spaceId,snap):null,[actorId,spaceId,snap]);
  const nodesMap=useMemo(()=>new Map(snap?.nodes.map(n=>[n.id,n])??[]),[snap]);
  const blocked=pending.some(p=>p.conflict);
  const travelPending=pending.some(p=>p.kind==='travel');
@@ -119,7 +122,8 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   }} />}
   {!snap?<p className="text-sm text-ink-muted">{busy?t.loading:''}</p>:<>
    {page==='home'&&<WorkspaceOverview snapshot={snap} canWrite={canWrite}/>}
-   {(page==='items'||page==='search')&&<>
+   {page==='search'&&readModel&&<InventorySearchView key={readModel.scope} model={readModel} renderResult={i=><div className="flex items-center gap-3 py-3 border-b border-border-hairline"><PhotoSurface alt={i.name} className="h-14 w-16 shrink-0 rounded-xl"/><div className="min-w-0 flex-1"><strong className="block text-sm">{i.name} · {i.quantity}</strong>{i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}</div>{canWrite&&<Button variant="outline" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);setSourceId(i.allocations[0]?.id??'');setTargetId('');setMoveQty('1');}}>{t.move}</Button>}</div>}/>}
+   {page==='items'&&<>
    <Input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
    {snap.items.length===0&&<p className="text-sm text-ink-muted">{t.empty}</p>}
