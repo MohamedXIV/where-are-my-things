@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { drainCloudQueue, inventoryCommand, photoCommand, projectInventory, type CloudCommand, type DispatchResult } from '../cloudQueue';
+import { drainCloudQueue, inventoryCommand, photoCommand, travelCommand, projectInventory, type CloudCommand, type DispatchResult } from '../cloudQueue';
 import type { InventorySnapshot } from '../../services/inventoryService';
 import assert from 'node:assert/strict';
 import {
@@ -308,4 +308,18 @@ test('unified drain stops on scope cancellation and respects a bounded batch',as
  const limited=queueHarness([...cloudPrefix,cloudPhoto],async()=> 'ok');
  assert.equal((await drainCloudQueue(limited.ports,2)).sent,2);
  assert.equal(limited.rows.length,2);
+});
+
+test('workspace projection preserves server-confirmed trips and stops at a pending travel command',()=>{
+ const base:InventorySnapshot={nodes:[],items:[],trips:[{id:'trip',name:'Holiday',destination:'',departureDate:'2027-01-01',returnDate:null,bags:[],entries:[]}]};
+ const row=travelCommand('s','op-trip',{kind:'bag',tripId:'trip',bagId:'b',nodeId:'n',name:'Bag'});
+ assert.deepEqual(projectInventory(base,[row,cloudNode('later')]),base);
+});
+
+test('travel commands share FIFO ordering with inventory and photos',async()=>{
+ const travel=travelCommand('s','op-trip',{kind:'trip',tripId:'trip',name:'Holiday',destination:'',departureDate:'2027-01-01',returnDate:null});
+ const seen:string[]=[];
+ const h=queueHarness([cloudItem,cloudPhoto,travel],async row=>{seen.push(row.kind);return 'ok';});
+ assert.equal((await drainCloudQueue(h.ports)).sent,3);
+ assert.deepEqual(seen,['inventory','photo','travel']);
 });

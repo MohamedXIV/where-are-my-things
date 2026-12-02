@@ -20,7 +20,7 @@ export function travelCommand(spaceId:string,id:string,payload:TravelCommand):Cl
 
 /** Project only the causal prefix we can validate. Never mutate the confirmed snapshot. */
 export function projectInventory(base:InventorySnapshot,queue:CloudCommand[]):InventorySnapshot{
- let next:InventorySnapshot={nodes:[...base.nodes],items:[...base.items]};
+ let next:InventorySnapshot={...base,nodes:[...base.nodes],items:[...base.items]};
  for(const row of queue){
   if(row.conflict)break;
   // Travel changes are server-confirmed in this alpha; do not predict their effects.
