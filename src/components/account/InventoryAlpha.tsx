@@ -10,8 +10,8 @@ import type { PendingPhoto } from '../../services/photoService';
 import { useAppStore } from '../../store/useAppStore';
 
 const labels={
- en:{title:'Inventory alpha', refresh:'Sync / refresh', cached:'Last downloaded snapshot — may be outdated.', queued:'Local changes awaiting confirmation.', conflict:'A version conflict blocks this queue. All dependent changes are preserved for review.', discard:'Discard conflicting change', denied:'Access is no longer authorized.', error:'Sync could not finish. Pending changes remain on this device.', localError:'Local storage is unavailable or the queue is full or blocked.', node:'Add location',item:'Add belonging',name:'Name',root:'No parent / unknown location',quantity:'Quantity',add:'Save change',empty:'No belongings yet',move:'Move',destination:'Destination',loading:'Loading inventory…',unknown:'Unknown',lent:'Lent',search:'Search belongings'},
- ar:{title:'المقتنيات — نسخة تجريبية',refresh:'مزامنة وتحديث',cached:'آخر نسخة تم تنزيلها — قد تكون قديمة.',queued:'تعديلات محلية في انتظار التأكيد.',conflict:'تعارض في الإصدار أوقف القائمة. جميع التعديلات التابعة محفوظة للمراجعة.',discard:'تجاهل التعديل المتعارض',denied:'لم تعد لديك صلاحية الوصول.',error:'تعذرت المزامنة. التعديلات المعلقة محفوظة على هذا الجهاز.',localError:'التخزين المحلي غير متاح أو قائمة الانتظار ممتلئة أو متوقفة.',node:'إضافة مكان',item:'إضافة مقتنى',name:'الاسم',root:'بدون مكان أعلى / مكان غير معروف',quantity:'الكمية',add:'حفظ التعديل',empty:'لا توجد مقتنيات بعد',move:'نقل',destination:'الوجهة',loading:'جارٍ تحميل المقتنيات…',unknown:'غير معروف',lent:'معار',search:'البحث عن مقتنى'},
+ en:{photo:'Photo upload',title:'Inventory alpha', refresh:'Sync / refresh', cached:'Last downloaded snapshot — may be outdated.', queued:'Local changes awaiting confirmation.', conflict:'A version conflict blocks this queue. All dependent changes are preserved for review.', discard:'Discard conflicting change', denied:'Access is no longer authorized.', error:'Sync could not finish. Pending changes remain on this device.', localError:'Local storage is unavailable or the queue is full or blocked.', node:'Add location',item:'Add belonging',name:'Name',root:'No parent / unknown location',quantity:'Quantity',add:'Save change',empty:'No belongings yet',move:'Move',destination:'Destination',loading:'Loading inventory…',unknown:'Unknown',lent:'Lent',search:'Search belongings'},
+ ar:{photo:'رفع صورة',title:'المقتنيات — نسخة تجريبية',refresh:'مزامنة وتحديث',cached:'آخر نسخة تم تنزيلها — قد تكون قديمة.',queued:'تعديلات محلية في انتظار التأكيد.',conflict:'تعارض في الإصدار أوقف القائمة. جميع التعديلات التابعة محفوظة للمراجعة.',discard:'تجاهل التعديل المتعارض',denied:'لم تعد لديك صلاحية الوصول.',error:'تعذرت المزامنة. التعديلات المعلقة محفوظة على هذا الجهاز.',localError:'التخزين المحلي غير متاح أو قائمة الانتظار ممتلئة أو متوقفة.',node:'إضافة مكان',item:'إضافة مقتنى',name:'الاسم',root:'بدون مكان أعلى / مكان غير معروف',quantity:'الكمية',add:'حفظ التعديل',empty:'لا توجد مقتنيات بعد',move:'نقل',destination:'الوجهة',loading:'جارٍ تحميل المقتنيات…',unknown:'غير معروف',lent:'معار',search:'البحث عن مقتنى'},
 } as const;
 export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceId:string;canWrite:boolean}){
  const t=labels[useAppStore(s=>s.language)];
@@ -56,8 +56,10 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
   active.current=true;
   void run(synchronize);
   const reconnect=()=>{void run(synchronize);};
+  const resume=()=>{if(document.visibilityState==='visible'&&navigator.onLine)void run(synchronize);};
   window.addEventListener('online',reconnect);
-  return()=>{active.current=false;window.removeEventListener('online',reconnect);};
+  document.addEventListener('visibilitychange',resume);
+  return()=>{active.current=false;window.removeEventListener('online',reconnect);document.removeEventListener('visibilitychange',resume);};
  },[actorId,spaceId,canWrite]);
  async function enqueue(row:CloudCommand){
   if(!canWrite||blocked||!confirmed||error==='denied')return;
@@ -95,6 +97,8 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
   {snap&&stale&&<p className="text-xs text-ink-muted">{t.cached}</p>}
   {pending.length>0&&<div className="rounded-xl bg-accent-soft p-3 text-sm space-y-2">
     <p>{pending.length} · {blocked?t.conflict:t.queued}</p>
+    <ol className="list-decimal ps-5 space-y-1 text-xs">{pending.slice(0,8).map(row=><li key={row.id}>{row.kind==='photo'?(t.photo):row.payload.command.kind==='create'?row.payload.command.name:t.move}{row.conflict?' — '+t.conflict:''}</li>)}</ol>
+    {pending.length>8&&<p className="text-xs">+{pending.length-8}</p>}
   </div>}
   {!snap?<p className="text-sm text-ink-muted">{busy?t.loading:''}</p>:<>
    <Input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/>

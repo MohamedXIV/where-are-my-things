@@ -19,7 +19,10 @@ export function projectInventory(base:InventorySnapshot,queue:CloudCommand[]):In
  let next:InventorySnapshot={nodes:[...base.nodes],items:[...base.items]};
  for(const row of queue){
   if(row.conflict)break;
-  if(row.kind==='photo')continue;
+  if(row.kind==='photo'){
+   if(!next.items.some(i=>i.id===row.payload.itemId))break;
+   continue;
+  }
   const c=row.payload.command;
   if(c.kind==='create'){
    if(c.nodeId&&!next.nodes.some(n=>n.id===c.nodeId))break;
@@ -55,7 +58,7 @@ export interface DrainPorts {
  conflict:(row:CloudCommand)=>Promise<void>;
  active:()=>boolean;
 }
-export const MAX_SYNC_BATCH=25;
+export const MAX_SYNC_BATCH=100;
 /** Stop on the first blocked or failed command. Only explicit receipts acknowledge a command. */
 export async function drainCloudQueue(ports:DrainPorts,limit=MAX_SYNC_BATCH){
  let sent=0;

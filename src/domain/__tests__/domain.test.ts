@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { drainCloudQueue, inventoryCommand, photoCommand, projectInventory, type CloudCommand, type DispatchResult } from '../cloudQueue';
+import type { InventorySnapshot } from '../../services/inventoryService';
 import assert from 'node:assert/strict';
 import {
   applyAllocationMove,
@@ -221,4 +223,89 @@ test('incomplete and unsupported operations cannot be acknowledged by the push e
   assert.equal(getPushBlockReason({ ...op, entityType: 'movement', action: 'move' }), null);
   assert.equal(getPushBlockReason({ ...op, action: 'delete' }), null);
   assert.equal(interruptedOperationPatch().status, 'conflict');
+});
+
+const emptyCloud:InventorySnapshot={nodes:[],items:[]};
+const cloudNode=(id:string,parentId:string|null=null)=>inventoryCommand('s','op-'+id,{kind:'create',entityId:id,entityKind:'node',name:id,nodeId:parentId,quantity:1});
+const cloudItem=inventoryCommand('s','op-item',{kind:'create',entityId:'item',entityKind:'item',name:'Batteries',nodeId:'drawer',quantity:10});
+const cloudMove=(id:string,version:number,fromNodeId:string,toNodeId:string,quantity:number)=>inventoryCommand('s',id,{kind:'move',itemId:'item',version,fromNodeId,fromState:'stored',fromLentTo:null,toNodeId,quantity});
+const cloudPhoto=photoCommand({spaceId:'s',itemId:'item',photoId:'photo-id',blob:new Blob(['test'],{type:'image/jpeg'}),createdAt:now});
+const cloudPrefix=[cloudNode('drawer'),cloudNode('bag','drawer'),cloudItem];
+
+test('cloud projection supports dependent creates, photos and sequential quantity moves',()=>{
+ const rows=[...cloudPrefix,cloudPhoto,cloudMove('m1',1,'drawer','bag',4),cloudMove('m2',2,'bag','drawer',1)];
+ const result=projectInventory(emptyCloud,rows);
+ assert.equal(result.nodes[1].parentId,'drawer');
+ assert.equal(result.items[0].version,3);
+ assert.equal(result.items[0].allocations.find(a=>a.nodeId==='drawer')?.quantity,7);
+ assert.equal(result.items[0].allocations.find(a=>a.nodeId==='bag')?.quantity,3);
+ assert.equal(result.items[0].allocations.reduce((s,a)=>s+a.quantity,0),10);
+ assert.deepEqual(emptyCloud,{nodes:[],items:[]});
+});
+
+test('cloud projection stops at missing dependency or version conflict',()=>{
+ assert.equal(projectInventory(emptyCloud,[cloudItem,cloudNode('drawer')]).nodes.length,0);
+ assert.equal(projectInventory(emptyCloud,[cloudPhoto,cloudNode('drawer')]).nodes.length,0);
+ const base=projectInventory(emptyCloud,cloudPrefix);
+ const result=projectInventory(base,[cloudMove('stale',0,'drawer','bag',1),cloudNode('later')]);
+ assert.deepEqual(result,base);
+ const blocked={...cloudMove('blocked',1,'drawer','bag',1),conflict:true};
+ assert.deepEqual(projectInventory(base,[blocked,cloudNode('later')]),base);
+});
+
+test('cloud projection does not duplicate a create already present after a lost response',()=>{
+ const base=projectInventory(emptyCloud,cloudPrefix);
+ assert.deepEqual(projectInventory(base,cloudPrefix),base);
+});
+
+function queueHarness(initial:CloudCommand[],dispatch:(row:CloudCommand)=>Promise<DispatchResult>,active=()=>true){
+ const rows=[...initial];const acknowledged:string[]=[];const conflicts:string[]=[];
+ const ports={
+  head:async()=>rows[0],
+  dispatch,
+  acknowledge:async(row:CloudCommand)=>{assert.equal(rows[0].id,row.id);acknowledged.push(row.id);rows.shift();},
+  conflict:async(row:CloudCommand)=>{conflicts.push(row.id);rows[0]={...rows[0],conflict:true};},
+  active,
+ };
+ return {rows,acknowledged,conflicts,ports};
+}
+
+test('unified drain dispatches inventory before its dependent photo in FIFO order',async()=>{
+ const seen:string[]=[];
+ const h=queueHarness([...cloudPrefix,cloudPhoto],async row=>{seen.push(row.id);return 'ok';});
+ const result=await drainCloudQueue(h.ports);
+ assert.deepEqual(seen,['op-drawer','op-bag','op-item','photo-id']);
+ assert.deepEqual(h.acknowledged,seen);
+ assert.deepEqual(result,{sent:4,blocked:false});
+});
+
+test('unified drain preserves failed head and retries the same operation ID',async()=>{
+ let attempts=0;
+ const h=queueHarness([cloudItem,cloudPhoto],async row=>{
+  if(row.id===cloudItem.id&&++attempts===1)throw new Error('response lost');
+  return row.id===cloudItem.id?'already_processed':'ok';
+ });
+ await assert.rejects(drainCloudQueue(h.ports),/response lost/);
+ assert.equal(h.rows[0].id,cloudItem.id);
+ assert.deepEqual(h.acknowledged,[]);
+ await drainCloudQueue(h.ports);
+ assert.deepEqual(h.acknowledged,[cloudItem.id,cloudPhoto.id]);
+});
+
+test('unified drain stops at conflict and preserves all later dependent operations',async()=>{
+ const h=queueHarness([cloudItem,cloudPhoto],async()=> 'conflict');
+ assert.deepEqual(await drainCloudQueue(h.ports),{sent:0,blocked:true});
+ assert.deepEqual(h.conflicts,[cloudItem.id]);
+ assert.equal(h.rows.length,2);
+ assert.deepEqual(await drainCloudQueue(h.ports),{sent:0,blocked:true});
+});
+
+test('unified drain stops on scope cancellation and respects a bounded batch',async()=>{
+ let active=true;
+ const h=queueHarness([cloudItem,cloudPhoto],async()=>{active=false;return 'ok';},()=>active);
+ assert.equal((await drainCloudQueue(h.ports)).sent,1);
+ assert.equal(h.rows[0].id,cloudPhoto.id);
+ const limited=queueHarness([...cloudPrefix,cloudPhoto],async()=> 'ok');
+ assert.equal((await drainCloudQueue(limited.ports,2)).sent,2);
+ assert.equal(limited.rows.length,2);
 });

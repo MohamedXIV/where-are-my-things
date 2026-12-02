@@ -18,14 +18,16 @@ export async function synchronizeCloudSpace(actorId:string,spaceId:string,canWri
   if(!active())return;
   onSnapshot(current);
   if(!canWrite)return;
+  const acknowledged:CloudCommand[]=[];
+  const acknowledgedIds=new Set<string>();
   const result=await drainCloudQueue({
    active,
-   head:async()=>(await cache.list(actorId,spaceId))[0],
+   head:async()=>(await cache.list(actorId,spaceId)).find(row=>!acknowledgedIds.has(row.id)),
    dispatch:async row=>{
     if(row.kind==='photo'){await syncPhoto(actorId,row.payload);return 'ok';}
     return pushInventory(actorId,row.payload);
    },
-   acknowledge:row=>cache.resolve(actorId,row,false),
+   acknowledge:async row=>{acknowledged.push(row);acknowledgedIds.add(row.id);},
    conflict:row=>cache.resolve(actorId,row,true),
   });
   if(!active())return;
@@ -33,7 +35,7 @@ export async function synchronizeCloudSpace(actorId:string,spaceId:string,canWri
   if(result.sent||result.blocked){
    const updated=await pullInventory(actorId,spaceId);
    if(!active())return;
-   await cache.save(actorId,spaceId,updated);
+   await cache.commitBatch(actorId,spaceId,updated,acknowledged);
    if(!active())return;
    onSnapshot(updated);
   }

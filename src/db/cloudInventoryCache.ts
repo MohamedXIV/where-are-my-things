@@ -53,6 +53,14 @@ export const cloudInventoryCache={
   if(row.kind==='photo'&&bytes+row.payload.blob.size>MAX_PENDING_PHOTO_BYTES)throw new Error('Local photo queue is full');
   await db.commands.add(row);
  })),
+ commitBatch:(actorId:string,spaceId:string,snapshot:InventorySnapshot,acknowledged:CloudCommand[])=>withDb(actorId,db=>db.transaction('rw',db.snapshots,db.commands,async()=>{
+  // A crash before this transaction leaves the exact commands available for idempotent replay.
+  await db.snapshots.put({spaceId,snapshot,fetchedAt:new Date().toISOString()});
+  for(const row of acknowledged){
+   const current=await db.commands.where('id').equals(row.id).first();
+   if(current?.spaceId===spaceId&&current.sequence!==undefined)await db.commands.delete(current.sequence);
+  }
+ })),
  resolve:(actorId:string,row:CloudCommand,conflict:boolean)=>withDb(actorId,db=>db.transaction('rw',db.commands,async()=>{
   const current=await db.commands.where('id').equals(row.id).first();
   if(current?.sequence===undefined)return;
