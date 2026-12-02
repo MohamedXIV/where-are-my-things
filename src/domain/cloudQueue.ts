@@ -80,3 +80,10 @@ export async function drainCloudQueue(ports:DrainPorts,limit=MAX_SYNC_BATCH){
  }
  return {sent,blocked:false};
 }
+
+/** A definitive server conflict is required. Never discard an uncertain in-flight prefix. */
+export function assertConflictArchive(rows:CloudCommand[],expectedIds:string[]){
+ if(!rows.length||!rows[0].conflict)throw new Error('Refresh to confirm the blocked head first');
+ if(rows.length!==expectedIds.length||rows.some((row,i)=>row.id!==expectedIds[i]))throw new Error('Queue changed; review it again');
+ if(new Set(expectedIds).size!==expectedIds.length)throw new Error('Duplicate command IDs');
+}

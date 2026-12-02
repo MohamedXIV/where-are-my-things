@@ -1,10 +1,11 @@
 import Dexie,{type Table} from 'dexie';
 import type {InventorySnapshot,PendingInventory} from '../services/inventoryService';
 import {photoQueue} from './cloudPhotoQueue';
-import {photoCommand,type CloudCommand,type QueueRow} from '../domain/cloudQueue';
+import {assertConflictArchive,photoCommand,type CloudCommand,type QueueRow} from '../domain/cloudQueue';
 
 interface CachedInventory {spaceId:string;snapshot:InventorySnapshot;fetchedAt:string}
 interface Imported {id:string}
+export interface ConflictArchive {id:string;spaceId:string;archivedAt:string;rows:CloudCommand[];}
 export const MAX_PENDING_COMMANDS=100;
 export const MAX_PENDING_PHOTO_BYTES=20*1024*1024;
 const backend=()=>String(import.meta.env.VITE_SUPABASE_URL??'').trim();
@@ -12,6 +13,7 @@ class AccountInventoryDb extends Dexie{
  snapshots!:Table<CachedInventory,string>;
  commands!:Table<QueueRow,number>;
  imported!:Table<Imported,string>;
+ archives!:Table<ConflictArchive,string>;
  constructor(actorId:string){
   super('ayn-ashyai-cloud-v1:'+encodeURIComponent(backend())+':'+encodeURIComponent(actorId));
   this.version(1).stores({snapshots:'spaceId',outbox:'spaceId'});
@@ -22,6 +24,7 @@ class AccountInventoryDb extends Dexie{
    }
    await old.clear();
   });
+  this.version(3).stores({snapshots:'spaceId',outbox:'spaceId',commands:'++sequence,&id,spaceId',imported:'id',archives:'id,spaceId'});
  }
 }
 async function withDb<T>(actorId:string,fn:(db:AccountInventoryDb)=>Promise<T>):Promise<T>{
@@ -43,6 +46,16 @@ export const cloudInventoryCache={
   // The marker persists even if the new queue drains before this cleanup succeeds.
   await photoQueue.resolve(actorId,p);
  },
+ listArchives:(actorId:string,spaceId:string)=>withDb(actorId,db=>db.archives.where('spaceId').equals(spaceId).toArray()),
+ archiveConflict:(actorId:string,spaceId:string,expectedIds:string[],archiveId:string)=>withDb(actorId,db=>db.transaction('rw',db.commands,db.archives,async()=>{
+  const rows=await list(db,spaceId);
+  assertConflictArchive(rows,expectedIds);
+  await db.archives.add({id:archiveId,spaceId,archivedAt:new Date().toISOString(),rows});
+  for(const row of rows){
+   if(row.sequence===undefined)throw new Error('Missing queue sequence');
+   await db.commands.delete(row.sequence);
+  }
+ })),
  list:(actorId:string,spaceId:string)=>withDb(actorId,db=>list(db,spaceId)),
  save:(actorId:string,spaceId:string,snapshot:InventorySnapshot)=>withDb(actorId,db=>db.snapshots.put({spaceId,snapshot,fetchedAt:new Date().toISOString()})),
  enqueue:(actorId:string,row:CloudCommand)=>withDb(actorId,db=>db.transaction('rw',db.commands,async()=>{

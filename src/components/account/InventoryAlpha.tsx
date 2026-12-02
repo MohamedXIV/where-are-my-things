@@ -4,7 +4,9 @@ import { TravelAlpha } from './TravelAlpha';
 import type { TravelCommand } from '../../services/travelService';
 import { PhotoAlpha } from './PhotoAlpha';
 import { Input, Select } from '../ui/input';
-import { cloudInventoryCache as cache } from '../../db/cloudInventoryCache';
+import { ConflictReview } from './ConflictReview';
+import { archiveBlockedQueue } from '../../services/conflictRecovery';
+import { cloudInventoryCache as cache, type ConflictArchive } from '../../db/cloudInventoryCache';
 import { isAccessDenied,type InventoryCommand,type InventorySnapshot } from '../../services/inventoryService';
 import { inventoryCommand, photoCommand, travelCommand, projectInventory, type CloudCommand } from '../../domain/cloudQueue';
 import { synchronizeCloudSpace } from '../../services/cloudSyncEngine';
@@ -19,6 +21,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
  const t=labels[useAppStore(s=>s.language)];
  const [confirmed,setConfirmed]=useState<InventorySnapshot|null>(null);
  const [pending,setPending]=useState<CloudCommand[]>([]);
+ const [archives,setArchives]=useState<ConflictArchive[]>([]);
  const snap=useMemo(()=>confirmed?projectInventory(confirmed,pending):null,[confirmed,pending]);
  const blocked=pending.some(p=>p.conflict);
  const travelPending=pending.some(p=>p.kind==='travel');
@@ -46,7 +49,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
    if(isAccessDenied(e)){setConfirmed(null);setError('denied');}
    else {setStale(true);setError('error');}
   }finally{
-   if(active.current)setPending(await cache.list(actorId,spaceId));
+   if(active.current){setPending(await cache.list(actorId,spaceId));setArchives(await cache.listArchives(actorId,spaceId));}
   }
  }
  async function run(fn:()=>Promise<void>){
@@ -103,6 +106,10 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
     <ol className="list-decimal ps-5 space-y-1 text-xs">{pending.slice(0,8).map(row=><li key={row.id}>{row.kind==='photo'?t.photo:row.kind==='travel'?t.travel:row.payload.command.kind==='create'?row.payload.command.name:t.move}{row.conflict?' — '+t.conflict:''}</li>)}</ol>
     {pending.length>8&&<p className="text-xs">+{pending.length-8}</p>}
   </div>}
+  {confirmed&&<ConflictReview rows={pending} archives={archives} canResolve={canWrite&&navigator.onLine&&!!navigator.locks&&error!=='denied'} busy={busy} onArchive={async()=>{
+   if(lock.current||!canWrite||!active.current)throw new Error('Recovery unavailable');
+   await run(async()=>{await archiveBlockedQueue(actorId,spaceId,pending.map(row=>row.id),()=>active.current);await synchronize();});
+  }} />}
   {!snap?<p className="text-sm text-ink-muted">{busy?t.loading:''}</p>:<>
    <Input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="space-y-2">

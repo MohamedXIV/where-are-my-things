@@ -1,7 +1,7 @@
 import {zipSync,strToU8} from 'fflate';
 import {copyBackup,readBackupArchive,validateManifest,imageDataUrl,MAX_IMAGE_BYTES} from '../backupManifest';
 import test from 'node:test';
-import { drainCloudQueue, inventoryCommand, photoCommand, travelCommand, projectInventory, type CloudCommand, type DispatchResult } from '../cloudQueue';
+import { assertConflictArchive, drainCloudQueue, inventoryCommand, photoCommand, travelCommand, projectInventory, type CloudCommand, type DispatchResult } from '../cloudQueue';
 import type { InventorySnapshot } from '../../services/inventoryService';
 import assert from 'node:assert/strict';
 import {
@@ -375,4 +375,13 @@ test('backup copy assigns fresh primary keys, remaps references and strips invit
  assert.equal(restored.space.members[0].displayName,'Local');
  assert.doesNotThrow(()=>validateManifest(restored));
  assert.equal(m.nodes[0].id,'drawer');
+});
+
+test('conflict recovery only permits a definitively blocked head and the exact reviewed queue',()=>{
+ const head={...cloudItem,conflict:true};
+ assert.doesNotThrow(()=>assertConflictArchive([head,cloudPhoto],[head.id,cloudPhoto.id]));
+ assert.throws(()=>assertConflictArchive([cloudItem,cloudPhoto],[cloudItem.id,cloudPhoto.id]),/blocked head/);
+ assert.throws(()=>assertConflictArchive([cloudPhoto,head],[cloudPhoto.id,head.id]),/blocked head/);
+ assert.throws(()=>assertConflictArchive([head,cloudPhoto],[head.id]),/Queue changed/);
+ assert.throws(()=>assertConflictArchive([head,cloudPhoto],[cloudPhoto.id,head.id]),/Queue changed/);
 });
