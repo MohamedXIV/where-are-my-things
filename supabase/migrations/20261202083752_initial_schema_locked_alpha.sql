@@ -528,20 +528,8 @@ insert into storage.buckets (id, name, public)
 values ('space-photos', 'space-photos', false)
 on conflict (id) do nothing;
 
-create policy "space_photos_read" on storage.objects
-  for select using (
-    bucket_id = 'space-photos'
-    and public.is_space_member((storage.foldername(name))[1]::uuid)
-  );
+-- Storage client policies intentionally deferred until authorization is verified.
 
-create policy "space_photos_write" on storage.objects
-  for insert with check (
-    bucket_id = 'space-photos'
-    and public.has_space_role((storage.foldername(name))[1]::uuid, array['owner', 'editor'])
-  );
-
-create policy "space_photos_delete" on storage.objects
-  for delete using (
-    bucket_id = 'space-photos'
-    and public.has_space_role((storage.foldername(name))[1]::uuid, array['owner', 'editor'])
-  );
+-- Alpha release gate: client access stays disabled until authorization and sync are verified.
+revoke all privileges on table public.profiles, public.spaces, public.space_memberships, public.space_invitations, public.containment_nodes, public.belongings, public.item_allocations, public.photos, public.movement_history, public.trips, public.trip_bags, public.packing_entries, public.packing_templates, public.processed_operations, public.ai_analysis_cache from public, anon, authenticated;
+revoke execute on function public.is_space_member(uuid), public.has_space_role(uuid,text[]), public.move_belonging_atomic(uuid,uuid,uuid,uuid,uuid,text,text,integer,text), public.prevent_containment_cycle() from public, anon, authenticated;
