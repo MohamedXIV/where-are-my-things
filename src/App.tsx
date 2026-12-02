@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AppShell } from './components/layout/AppShell';
+import { LocalAppShell } from './components/layout/LocalAppShell';
 import { db } from './db/dexie';
 import { LocalOnboarding } from './components/account/LocalOnboarding';
 import './i18n';
@@ -32,7 +32,7 @@ const queryClient = new QueryClient({
 
 export default function App() {
   // Never mount the local demo or run its outbox under a real account.
-  return isSupabaseConfigured ? <CloudAccountGate /> : <LocalApp />;
+  return isSupabaseConfigured ? <BrowserRouter><CloudAccountGate /></BrowserRouter> : <LocalApp />;
 }
 
 function LocalApp() {
@@ -91,7 +91,7 @@ function LocalApp() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <AppShell>
+        <LocalAppShell>
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/items" element={<ItemsPage />} />
@@ -105,7 +105,7 @@ function LocalApp() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </AppShell>
+        </LocalAppShell>
       </BrowserRouter>
     </QueryClientProvider>
   );

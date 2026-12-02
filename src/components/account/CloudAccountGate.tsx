@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
+import { AppShell } from '../layout/AppShell';
+import { effectiveWorkspacePage, workspacePage } from '../../domain/workspaceNavigation';
 import type { Session } from '@supabase/supabase-js';
 import { Button } from '../ui/button';
 import { Input, Select } from '../ui/input';
@@ -51,6 +54,7 @@ export function CloudAccountGate() {
     finally { setBusy(false); }
   }
 
+  if(session)return <FamilyWorkspace key={session.user.id} actorId={session.user.id} accountEmail={session.user.email??''} signingOut={busy} signOutError={error} onSignOut={()=>void signOut()} />;
   return <main className="min-h-dvh bg-canvas text-ink px-4 py-8">
     <div className="mx-auto max-w-2xl space-y-5">
       <header className="flex items-center justify-between gap-3">
@@ -62,25 +66,18 @@ export function CloudAccountGate() {
       </header>
       <p className="rounded-xl bg-accent-soft p-4 text-sm">{t.alpha}</p>
       {error && <p role="alert" className="text-sm text-red-600">{t.error}</p>}
-      {session === undefined ? <p role="status">{t.loading}</p> : session === null ?
+      {session === undefined ? <p role="status">{t.loading}</p> :
         <section className="rounded-2xl border border-border-hairline bg-surface p-5 space-y-4">
           <p>{t.signInHelp}</p>
           {platformAdapter.isNativeCapacitor() ? <p>{t.nativeHelp}</p> :
             <Button disabled={busy} onClick={() => void signIn()}>{t.signIn}</Button>}
-        </section> :
-        <>
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm break-all">{session.user.email}</p>
-            <Button variant="outline" disabled={busy} onClick={() => void signOut()}>{t.signOut}</Button>
-          </div>
-          {/* A new user ID creates a new workspace component, clearing all prior account state. */}
-          <FamilyWorkspace key={session.user.id} actorId={session.user.id} />
-        </>}
+        </section>}
     </div>
   </main>;
 }
 
-function FamilyWorkspace({ actorId }: { actorId: string }) {
+function FamilyWorkspace({ actorId,accountEmail,signingOut,signOutError,onSignOut }: { actorId:string;accountEmail:string;signingOut:boolean;signOutError:boolean;onSignOut:()=>void }) {
+  const pathname=useLocation().pathname;
   const t = accountCopy[useAppStore(s => s.language)];
   const language = useAppStore(s => s.language);
   const [spaces, setSpaces] = useState<AccountSpace[]>([]);
@@ -97,6 +94,9 @@ function FamilyWorkspace({ actorId }: { actorId: string }) {
 
   const selected = spaces.find(s => s.id === selectedId) ?? spaces[0];
   const isOwner = selected?.role === 'owner' && !selected.isPersonal;
+  const canWrite=!!selected&&selected.role!=='viewer';
+  const page=effectiveWorkspacePage(pathname,canWrite);
+  const redirect=ready&&(!workspacePage(pathname)||(workspacePage(pathname)==='capture'&&!canWrite));
 
   useEffect(() => {
     let alive = true;
@@ -121,8 +121,15 @@ function FamilyWorkspace({ actorId }: { actorId: string }) {
     {error ? <><p role="alert">{t.error}</p><Button disabled={busy} onClick={() => void run(async () => { setSpaces(await accountService.bootstrap()); setReady(true); })}>{t.retry}</Button></> : <p role="status">{t.loading}</p>}
   </section>;
 
-  return <div className="space-y-4">
+  return <AppShell mode="cloud" spaces={spaces} activeSpaceId={selected?.id??''} onSpaceChange={switchSpace} canCapture={canWrite} spaceSwitchDisabled={busy||signingOut}>
+  {redirect&&<Navigate to={page==='items'?'/items':'/'} replace/>}
+  <div className="space-y-4">
+    <p className="rounded-xl bg-accent-soft p-3 text-sm">{t.alpha}</p>
     {error && <p role="alert" className="text-sm text-red-600">{error === 'invite' ? t.inviteError : error === 'create' ? t.createError : t.error}</p>}
+    {selected&&<InventoryAlpha key={actorId+':'+selected.id+':'+selected.role} actorId={actorId} spaceId={selected.id} canWrite={canWrite} page={page} />}
+    {page==='settings'&&<>
+    <div className="flex items-center justify-between gap-3"><p className="text-sm break-all">{accountEmail}</p><Button variant="outline" disabled={signingOut} onClick={onSignOut}>{t.signOut}</Button></div>
+    {signOutError&&<p role="alert" className="text-sm text-red-600">{t.error}</p>}
     <section className={section}>
       <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{t.spaces}</h2><Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(refresh)}>{t.refresh}</Button></div>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -133,7 +140,6 @@ function FamilyWorkspace({ actorId }: { actorId: string }) {
         </button>)}
       </div>
     </section>
-    {selected && <InventoryAlpha key={actorId + ':' + selected.id} actorId={actorId} spaceId={selected.id} canWrite={selected.role !== 'viewer'} />}
     {selected && <section className={section}>
       <h2 className="font-semibold">{t.members}</h2>
       {selected.members.map(m => <div key={m.id} className="flex items-center justify-between gap-2">
@@ -177,5 +183,6 @@ function FamilyWorkspace({ actorId }: { actorId: string }) {
       <Input required dir="ltr" aria-label={t.token} placeholder={t.token} value={token} maxLength={64} disabled={busy} onChange={e => setToken(e.target.value)}/>
       <Button type="submit" disabled={busy || !/^[a-f0-9]{64}$/.test(token.trim())}>{t.accept}</Button>
     </form>
-  </div>;
+  </>}
+  </div></AppShell>;
 }
