@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { supabase } from './supabase';
+import {CAPTURE_CATEGORIES,type CaptureMetadata} from '../domain/captureMetadata';
 import { travelSchema } from './travelService';
 import {moveDestination} from '../domain/inventoryWrites';
 
@@ -7,11 +8,11 @@ const allocation = z.object({id:z.string(),nodeId:z.string().nullable(),state:z.
 const snapshot = z.object({
  trips:travelSchema.optional(),
  nodes:z.array(z.object({id:z.string(),name:z.string(),parentId:z.string().nullable(),kind:z.enum(['location','container']),version:z.number().int()})),
- items:z.array(z.object({id:z.string(),name:z.string(),version:z.number().int(),quantity:z.number().int(),isContainer:z.boolean(),allocations:z.array(allocation)})),
+ items:z.array(z.object({nameAr:z.string().nullable().transform(v=>v??undefined).optional(),description:z.string().nullable().transform(v=>v??undefined).optional(),category:z.enum(CAPTURE_CATEGORIES).optional(),tags:z.array(z.string()).optional(),color:z.string().nullable().transform(v=>v??undefined).optional(),trackingMode:z.enum(['individual','quantity']).optional(),unit:z.string().nullable().transform(v=>v??undefined).optional(),ownerLabel:z.string().nullable().transform(v=>v??undefined).optional(),notes:z.string().nullable().transform(v=>v??undefined).optional(),id:z.string(),name:z.string(),version:z.number().int(),quantity:z.number().int(),isContainer:z.boolean(),allocations:z.array(allocation)})),
 });
 export type InventorySnapshot = z.infer<typeof snapshot>;
 export type InventoryCommand =
- | {kind:'create'; entityId:string; entityKind:'node'|'item'; name:string; nodeId:string|null; quantity:number}
+ | {kind:'create'; entityId:string; entityKind:'node'|'item'; name:string; nodeId:string|null; quantity:number; metadata?:CaptureMetadata}
  | {kind:'move'; itemId:string; version:number; fromNodeId:string|null; fromState:'stored'|'unknown'|'lent'; fromLentTo:string|null; toNodeId:string|null; toState?:'stored'|'unknown'|'lent'; lentTo?:string|null; note?:string|null; quantity:number};
 export interface PendingInventory {
  spaceId:string; operationId:string; command:InventoryCommand; conflict?:boolean;
@@ -32,7 +33,9 @@ export async function pushInventory(actorId:string,pending:PendingInventory){
  const p=pending.command;
  const common={p_actor_id:actorId,p_space_id:pending.spaceId,p_operation_id:pending.operationId};
  const result=p.kind==='create'
- ? await rpc('inventory_create',{...common,p_entity_id:p.entityId,p_kind:p.entityKind,p_name:p.name,p_node_id:p.nodeId,p_quantity:p.quantity})
+ ? p.entityKind==='item'&&p.metadata
+   ? await rpc('capture_item',{...common,p_entity_id:p.entityId,p_name:p.name,p_node_id:p.nodeId,p_quantity:p.quantity,p_metadata:p.metadata})
+   : await rpc('inventory_create',{...common,p_entity_id:p.entityId,p_kind:p.entityKind,p_name:p.name,p_node_id:p.nodeId,p_quantity:p.quantity})
  : await rpc('inventory_move',{...common,p_belonging_id:p.itemId,p_expected_version:p.version,p_from_node_id:p.fromNodeId,p_from_state:p.fromState,p_from_lent_to:p.fromLentTo,p_to_node_id:p.toNodeId,p_to_state:moveDestination(p).state,p_lent_to:moveDestination(p).lentTo,p_quantity:p.quantity,p_note:moveDestination(p).note});
  return z.object({status:z.enum(['ok','already_processed','conflict'])}).parse(result).status;
 }

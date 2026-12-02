@@ -38,7 +38,7 @@ export function projectInventory(base:InventorySnapshot,queue:CloudCommand[]):In
     next={...next,nodes:[...next.nodes,{id:c.entityId,name:c.name,parentId:c.nodeId,kind:'location',version:1}]};
    }else{
     if(next.items.some(i=>i.id===c.entityId))continue;
-    next={...next,items:[...next.items,{id:c.entityId,name:c.name,version:1,quantity:c.quantity,isContainer:false,allocations:[{id:row.id,nodeId:c.nodeId,state:c.nodeId?'stored':'unknown',lentTo:null,quantity:c.quantity}]}]};
+    next={...next,items:[...next.items,{id:c.entityId,name:c.name,...c.metadata,version:1,quantity:c.quantity,isContainer:false,allocations:[{id:row.id,nodeId:c.nodeId,state:c.nodeId?'stored':'unknown',lentTo:null,quantity:c.quantity}]}]};
    }
   }else{
    const item=next.items.find(i=>i.id===c.itemId);
