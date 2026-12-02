@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../ui/button';
+import { PhotoAlpha } from './PhotoAlpha';
 import { Input, Select } from '../ui/input';
 import { cloudInventoryCache as cache } from '../../db/cloudInventoryCache';
 import { isAccessDenied,pullInventory,pushInventory,type InventoryCommand,type InventorySnapshot,type PendingInventory } from '../../services/inventoryService';
@@ -106,6 +107,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
      <div className="flex items-center justify-between gap-2"><strong>{i.name} · {i.quantity}</strong>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer} onClick={()=>{setMoveId(i.id);setSourceId(i.allocations[0]?.id??'');setTargetId('');setMoveQty('1');}}>{t.move}</Button>}</div>
      {i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}
    </div>)}</div>
+   <PhotoAlpha actorId={actorId} spaceId={spaceId} canWrite={canWrite} items={snap.items} />
    {item&&source&&<form className="space-y-2 border-t border-border-hairline pt-3" onSubmit={e=>{e.preventDefault();void queue({kind:'move',itemId:item.id,version:item.version,fromNodeId:source.nodeId,fromState:source.state,fromLentTo:source.lentTo,toNodeId:targetId||null,quantity:Number(moveQty)});}}>
     <h3 className="font-medium">{t.move}: {item.name}</h3>
     <Select aria-label={t.move} value={sourceId} onChange={e=>{setSourceId(e.target.value);setMoveQty('1');}}>{item.allocations.map(a=><option key={a.id} value={a.id}>{location(a.nodeId)} · {a.quantity}</option>)}</Select>

@@ -1,7 +1,7 @@
 export const accountCopy = {
   en: {
     title: 'Where Are My Things?', subtitle: 'Your private account and family spaces',
-    alpha: 'Cloud alpha — basic inventory metadata is connected. Photos and trips are not connected yet. Local demo data stays separate.',
+    alpha: 'Cloud alpha — basic inventory metadata is connected. Private photo upload is experimental; trips are not connected yet. Local demo data stays separate.',
     loading: 'Loading account…', signIn: 'Continue with Google', signOut: 'Sign out', retry: 'Retry',
     signInHelp: 'Sign in to create your private space or accept a family invitation.',
     nativeHelp: 'Native sign-in is not ready yet. Open the web version to sign in.',
@@ -17,7 +17,7 @@ export const accountCopy = {
   },
   ar: {
     title: 'أين أشيائي؟', subtitle: 'حسابك ومساحاتك العائلية الخاصة',
-    alpha: 'نسخة سحابية تجريبية — المقتنيات الأساسية متصلة. الصور والرحلات غير متصلة بعد. البيانات التجريبية المحلية منفصلة.',
+    alpha: 'نسخة سحابية تجريبية — المقتنيات الأساسية متصلة. رفع الصور الخاصة تجريبي، والرحلات غير متصلة بعد. البيانات التجريبية المحلية منفصلة.',
     loading: 'جارٍ تحميل الحساب…', signIn: 'المتابعة باستخدام Google', signOut: 'تسجيل الخروج', retry: 'إعادة المحاولة',
     signInHelp: 'سجّل دخولك لإنشاء مساحتك الخاصة أو قبول دعوة عائلية.',
     nativeHelp: 'تسجيل الدخول من التطبيق الأصلي غير جاهز. افتح نسخة الويب لتسجيل الدخول.',
