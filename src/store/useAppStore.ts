@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware';
 import type { Language, ThemeMode } from '../domain/types';
 import { getInitialLanguage, setAppLanguage } from '../i18n';
 
-export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'conflict' | 'error';
+export type SyncStatus = 'idle' | 'syncing' | 'partial' | 'synced' | 'offline' | 'conflict' | 'error';
 
 interface AppState {
   activeSpaceId: string;

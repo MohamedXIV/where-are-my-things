@@ -10,7 +10,7 @@ import {
   wouldCreateCycle,
 } from '../containment';
 import { normalizeSearchText, searchInventory } from '../search';
-import { detectVersionConflict, enqueueOperationIdempotent, getNextRetryDelayMs } from '../syncQueue';
+import { detectVersionConflict, enqueueOperationIdempotent, getNextRetryDelayMs, getPushBlockReason, interruptedOperationPatch } from '../syncQueue';
 import type { Belonging, ContainmentNode, ItemAllocation, SyncOperation } from '../types';
 
 const now = '2026-11-28T10:00:00.000Z';
@@ -204,4 +204,21 @@ test('sync queue enforces idempotency and detects version conflicts', () => {
   assert.equal(detectVersionConflict(op, 3).hasConflict, true);
   assert.equal(getNextRetryDelayMs(0), 1000);
   assert.equal(getNextRetryDelayMs(3), 8000);
+});
+
+test('incomplete and unsupported operations cannot be acknowledged by the push engine', () => {
+  const op: SyncOperation = {
+    operationId: 'op-2', spaceId: 'space-1', entityId: 'item-1',
+    entityType: 'belonging', action: 'upsert', baseVersion: 0,
+    payload: { allocations: [], photos: [] }, status: 'pending', retryCount: 0, createdAt: now,
+  };
+  assert.ok(getPushBlockReason(op));
+  assert.ok(getPushBlockReason({ ...op, entityType: 'trip' }));
+  assert.ok(getPushBlockReason({ ...op, entityType: 'space' }));
+  assert.ok(getPushBlockReason({ ...op, entityType: 'photo', action: 'upload_photo' }));
+  assert.ok(getPushBlockReason({ ...op, entityType: 'node', payload: { photoUrl: 'local-image' } }));
+  assert.equal(getPushBlockReason({ ...op, entityType: 'node', payload: {} }), null);
+  assert.equal(getPushBlockReason({ ...op, entityType: 'movement', action: 'move' }), null);
+  assert.equal(getPushBlockReason({ ...op, action: 'delete' }), null);
+  assert.equal(interruptedOperationPatch().status, 'conflict');
 });
