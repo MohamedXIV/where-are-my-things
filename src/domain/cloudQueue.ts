@@ -47,7 +47,7 @@ export function projectInventory(base:InventorySnapshot,queue:CloudCommand[]):In
    try{
     const allocations=applyAllocationMove(item.allocations.map(a=>({...a,lentTo:a.lentTo??undefined})),{
      fromNodeId:c.fromNodeId,fromState:c.fromState,fromLentTo:c.fromLentTo??undefined,
-     toNodeId:c.toNodeId,toState:c.toNodeId?'stored':'unknown',quantity:c.quantity,newAllocationId:row.id,
+     toNodeId:c.toNodeId,toState:c.toState??(c.toNodeId?'stored':'unknown'),lentTo:c.lentTo??undefined,quantity:c.quantity,newAllocationId:row.id,
     }).map(a=>({...a,lentTo:a.lentTo??null}));
     next={...next,items:next.items.map(i=>i.id===item.id?{...i,version:i.version+1,allocations}:i)};
    }catch{break;}

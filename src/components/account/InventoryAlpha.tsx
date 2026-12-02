@@ -5,6 +5,8 @@ import type { WorkspacePage } from '../../domain/workspaceNavigation';
 import { InventorySearchView } from '../search/InventorySearchView';
 import { cloudInventoryReadModel } from '../../domain/inventoryReadModel';
 import { WorkspaceOverview } from './WorkspaceOverview';
+import { SharedMoveDialog } from '../items/SharedMoveDialog';
+import {toCloudMove,type MoveRequest} from '../../domain/inventoryWrites';
 import { PhotoSurface } from '../items/PhotoSurface';
 import { Button } from '../ui/button';
 import { TravelAlpha } from './TravelAlpha';
@@ -45,9 +47,6 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  const [qty,setQty]=useState('1');
  const [query,setQuery]=useState('');
  const [moveId,setMoveId]=useState('');
- const [sourceId,setSourceId]=useState('');
- const [targetId,setTargetId]=useState('');
- const [moveQty,setMoveQty]=useState('1');
  const lock=useRef(false);
  const active=useRef(false);
  async function synchronize(){
@@ -100,7 +99,17 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  }
  function location(id:string|null){return formatBreadcrumb(id,nodesMap,language)||t.unknown;}
  const item=snap?.items.find(i=>i.id===moveId);
- const source=item?.allocations.find(a=>a.id===sourceId);
+ const moveDestinations=useMemo(()=>snap?.nodes.filter(n=>!snap.trips?.some(trip=>trip.bags.some(b=>b.nodeId===n.id)))??[],[snap]);
+ const canMove=!!item&&!item.isContainer&&!snap?.trips?.some(trip=>trip.entries.some(e=>e.itemId===item.id&&e.state==='packed'));
+ async function writeMove(request:MoveRequest){
+  if(!active.current||!canWrite||blocked||travelPending||!confirmed||error==='denied'||lock.current||!canMove||item?.id!==request.itemId||item.version!==request.version)throw new Error('Move unavailable; refresh first');
+  lock.current=true;setBusy(true);setError(null);
+  try{
+   await cache.enqueue(actorId,inventoryCommand(spaceId,crypto.randomUUID(),toCloudMove(request)));
+  }finally{lock.current=false;if(active.current)setBusy(false);}
+  // Durable local enqueue is the receipt; a failed network replay is still pending.
+  if(active.current){setMoveId('');void run(async()=>{setPending(await cache.list(actorId,spaceId));if(navigator.onLine)await synchronize();else setStale(true);});}
+ }
  const disabled=busy||blocked||travelPending||!canWrite||!snap||error==='denied';
  const locationOptions=<><option value="">{t.root}</option>{snap?.nodes.filter(n=>!snap.trips?.some(trip=>trip.bags.some(b=>b.nodeId===n.id))).map(n=><option key={n.id} value={n.id}>{location(n.id)}</option>)}</>;
  return <section className="space-y-4">
@@ -122,7 +131,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   }} />}
   {!snap?<p className="text-sm text-ink-muted">{busy?t.loading:''}</p>:<>
    {page==='home'&&<WorkspaceOverview snapshot={snap} canWrite={canWrite}/>}
-   {page==='search'&&readModel&&<InventorySearchView key={readModel.scope} model={readModel} renderResult={i=><div className="flex items-center gap-3 py-3 border-b border-border-hairline"><PhotoSurface alt={i.name} className="h-14 w-16 shrink-0 rounded-xl"/><div className="min-w-0 flex-1"><strong className="block text-sm">{i.name} · {i.quantity}</strong>{i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}</div>{canWrite&&<Button variant="outline" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);setSourceId(i.allocations[0]?.id??'');setTargetId('');setMoveQty('1');}}>{t.move}</Button>}</div>}/>}
+   {page==='search'&&readModel&&<InventorySearchView key={readModel.scope} model={readModel} renderResult={i=><div className="flex items-center gap-3 py-3 border-b border-border-hairline"><PhotoSurface alt={i.name} className="h-14 w-16 shrink-0 rounded-xl"/><div className="min-w-0 flex-1"><strong className="block text-sm">{i.name} · {i.quantity}</strong>{i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}</div>{canWrite&&<Button variant="outline" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>}/>}
    {page==='items'&&<>
    <Input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -130,20 +139,14 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
    {snap.items.length>0&&!snap.items.some(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))&&<p className="text-sm text-ink-muted">{translate('common.noResults')}</p>}
    {snap.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(i=><div key={i.id} className="rounded-2xl border border-border-hairline bg-surface overflow-hidden">
      <PhotoSurface alt={i.name} className="aspect-[4/3] w-full"/>
-     <div className="p-3 space-y-2"><div className="flex items-center justify-between gap-2"><strong>{i.name} · {i.quantity}</strong>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);setSourceId(i.allocations[0]?.id??'');setTargetId('');setMoveQty('1');}}>{t.move}</Button>}</div>
+     <div className="p-3 space-y-2"><div className="flex items-center justify-between gap-2"><strong>{i.name} · {i.quantity}</strong>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>
      {i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}
    </div></div>)}</div>
    </>}
    {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
    {page==='trips'&&<TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />}
    {(page==='capture'||page==='items')&&<PhotoAlpha actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!busy} items={snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo').length} enqueue={queuePhoto} />}
-   {(page==='items'||page==='search')&&item&&source&&<form className="space-y-2 border-t border-border-hairline pt-3" onSubmit={e=>{e.preventDefault();void queue({kind:'move',itemId:item.id,version:item.version,fromNodeId:source.nodeId,fromState:source.state,fromLentTo:source.lentTo,toNodeId:targetId||null,quantity:Number(moveQty)});}}>
-    <h3 className="font-medium">{t.move}: {item.name}</h3>
-    <Select aria-label={t.move} value={sourceId} onChange={e=>{setSourceId(e.target.value);setMoveQty('1');}}>{item.allocations.map(a=><option key={a.id} value={a.id}>{location(a.nodeId)} · {a.quantity}</option>)}</Select>
-    <Select aria-label={t.destination} value={targetId} onChange={e=>setTargetId(e.target.value)}>{locationOptions}</Select>
-    <Input type="number" aria-label={t.quantity} min={1} max={source.quantity} step={1} required value={moveQty} onChange={e=>setMoveQty(e.target.value)}/>
-    <Button disabled={disabled} type="submit">{t.move}</Button>
-   </form>}
+   {(page==='items'||page==='search')&&item&&<SharedMoveDialog key={item.id} belonging={item} nodes={snap.nodes} destinations={moveDestinations} open={!!moveId} disabled={disabled||!canMove} onOpenChange={open=>{if(!open)setMoveId('');}} write={writeMove} />}
    {canWrite&&(page==='capture'||page==='locations')&&<form className="space-y-2 border-t border-border-hairline pt-3" onSubmit={e=>{e.preventDefault();void queue({kind:'create',entityId:crypto.randomUUID(),entityKind:page==='locations'?'node':kind,name:name.trim(),nodeId:nodeId||null,quantity:page==='locations'||kind==='node'?1:Number(qty)});}}>
     {page==='capture'?<Select aria-label={t.add} value={kind} onChange={e=>setKind(e.target.value as 'node'|'item')}><option value="item">{t.item}</option><option value="node">{t.node}</option></Select>:<h2 className="font-semibold">{t.node}</h2>}
     <Input required aria-label={t.name} placeholder={t.name} value={name} maxLength={120} onChange={e=>setName(e.target.value)}/>

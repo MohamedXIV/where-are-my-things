@@ -915,6 +915,8 @@ export async function updateBelongingDetails(
 
 export async function moveBelonging(input: {
   belongingId: string;
+  expectedSpaceId?:string;
+  expectedVersion?:number;
   fromNodeId: string | null;
   fromState: AllocationState;
   fromLentTo?: string;
@@ -925,13 +927,18 @@ export async function moveBelonging(input: {
   movedByName: string;
   note?: string;
 }): Promise<void> {
-  const belonging = await db.belongings.get(input.belongingId);
-  if (!belonging) throw new Error('Belonging not found');
-
   const now = new Date().toISOString();
   const operationId = generateUuid();
 
   await db.transaction('rw', [db.nodes, db.belongings, db.movements, db.syncOutbox], async () => {
+    const belonging=await db.belongings.get(input.belongingId);
+    if(!belonging||belonging.deletedAt)throw new Error('Belonging not found');
+    if(input.expectedSpaceId!==undefined&&belonging.spaceId!==input.expectedSpaceId)throw new Error('Workspace changed');
+    if(input.expectedVersion!==undefined&&belonging.version!==input.expectedVersion)throw new Error('Belonging changed; reopen move dialog');
+    if(input.toState==='stored'){
+      const target=input.toNodeId?await db.nodes.get(input.toNodeId):undefined;
+      if(!target||target.deletedAt||target.spaceId!==belonging.spaceId)throw new Error('Destination unavailable');
+    }
     // If movable container, verify no circular containment cycle and update node.parentId
     if (belonging.isContainer && belonging.containerNodeId) {
       const spaceNodes = await db.nodes.where('spaceId').equals(belonging.spaceId).toArray();

@@ -11,7 +11,7 @@ const snapshot = z.object({
 export type InventorySnapshot = z.infer<typeof snapshot>;
 export type InventoryCommand =
  | {kind:'create'; entityId:string; entityKind:'node'|'item'; name:string; nodeId:string|null; quantity:number}
- | {kind:'move'; itemId:string; version:number; fromNodeId:string|null; fromState:'stored'|'unknown'|'lent'; fromLentTo:string|null; toNodeId:string|null; quantity:number};
+ | {kind:'move'; itemId:string; version:number; fromNodeId:string|null; fromState:'stored'|'unknown'|'lent'; fromLentTo:string|null; toNodeId:string|null; toState?:'stored'|'unknown'|'lent'; lentTo?:string|null; note?:string|null; quantity:number};
 export interface PendingInventory {
  spaceId:string; operationId:string; command:InventoryCommand; conflict?:boolean;
 }
@@ -32,6 +32,6 @@ export async function pushInventory(actorId:string,pending:PendingInventory){
  const common={p_actor_id:actorId,p_space_id:pending.spaceId,p_operation_id:pending.operationId};
  const result=p.kind==='create'
  ? await rpc('inventory_create',{...common,p_entity_id:p.entityId,p_kind:p.entityKind,p_name:p.name,p_node_id:p.nodeId,p_quantity:p.quantity})
- : await rpc('inventory_move',{...common,p_belonging_id:p.itemId,p_expected_version:p.version,p_from_node_id:p.fromNodeId,p_from_state:p.fromState,p_from_lent_to:p.fromLentTo,p_to_node_id:p.toNodeId,p_to_state:p.toNodeId?'stored':'unknown',p_lent_to:null,p_quantity:p.quantity,p_note:null});
+ : await rpc('inventory_move',{...common,p_belonging_id:p.itemId,p_expected_version:p.version,p_from_node_id:p.fromNodeId,p_from_state:p.fromState,p_from_lent_to:p.fromLentTo,p_to_node_id:p.toNodeId,p_to_state:p.toState??(p.toNodeId?'stored':'unknown'),p_lent_to:p.lentTo??null,p_quantity:p.quantity,p_note:p.note??null});
  return z.object({status:z.enum(['ok','already_processed','conflict'])}).parse(result).status;
 }
