@@ -1,3 +1,5 @@
+import {zipSync,strToU8} from 'fflate';
+import {copyBackup,readBackupArchive,validateManifest,imageDataUrl,MAX_IMAGE_BYTES} from '../backupManifest';
 import test from 'node:test';
 import { drainCloudQueue, inventoryCommand, photoCommand, travelCommand, projectInventory, type CloudCommand, type DispatchResult } from '../cloudQueue';
 import type { InventorySnapshot } from '../../services/inventoryService';
@@ -322,4 +324,55 @@ test('travel commands share FIFO ordering with inventory and photos',async()=>{
  const h=queueHarness([cloudItem,cloudPhoto,travel],async row=>{seen.push(row.kind);return 'ok';});
  assert.equal((await drainCloudQueue(h.ports)).sent,3);
  assert.deepEqual(seen,['inventory','photo','travel']);
+});
+
+function backupFixture(){
+ const node={id:'drawer',spaceId:'s',parentId:null,kind:'location',locationType:'drawer',name:'Drawer',tags:[],photoUrl:'photos/loc.jpg',version:1,createdAt:now,updatedAt:now};
+ const item={id:'keys',spaceId:'s',name:'Keys',category:'keys',tags:[],trackingMode:'individual',totalQuantity:1,isContainer:false,photos:[{id:'p',dataUrl:'photos/item.jpg',thumbUrl:'photos/item.jpg',createdAt:now}],allocations:[{id:'a',nodeId:'drawer',state:'stored',quantity:1}],version:1,createdAt:now,updatedAt:now};
+ return {formatVersion:2,exportedAt:now,space:{id:'s',name:'Home',nameAr:'البيت',isPersonal:true,members:[],invitations:[],version:1,createdAt:now,updatedAt:now},nodes:[node],belongings:[item],movements:[],trips:[],packingTemplates:[]};
+}
+const mockJpeg=new Uint8Array([255,216,255,224,0,2,255,217]);
+function archive(m:unknown,photos=true){return zipSync({'inventory.json':strToU8(JSON.stringify(m)),...(photos?{'photos/loc.jpg':mockJpeg,'photos/item.jpg':mockJpeg}:{})});}
+
+test('backup restores both location and belonging images and reads legacy format',()=>{
+ const fixture=backupFixture();
+ for(const version of [1,2]){
+  const restored=readBackupArchive(archive({...fixture,formatVersion:version}));
+  assert.equal(restored.nodes[0].photoUrl,imageDataUrl(mockJpeg));
+  assert.equal(restored.belongings[0].photos[0].dataUrl,imageDataUrl(mockJpeg));
+ }
+});
+test('backup rejects unsupported versions, cross-space records, duplicate IDs and broken allocations',()=>{
+ const f=backupFixture();
+ assert.throws(()=>validateManifest({...f,formatVersion:99}));
+ assert.throws(()=>validateManifest({...f,nodes:[{...f.nodes[0],spaceId:'other'}]}),/Cross-space/);
+ assert.throws(()=>validateManifest({...f,nodes:[f.nodes[0],f.nodes[0]]}),/Duplicate/);
+ assert.throws(()=>validateManifest({...f,belongings:[{...f.belongings[0],totalQuantity:2}]}),/quantity mismatch/);
+ assert.throws(()=>validateManifest({...f,nodes:[{...f.nodes[0],parentId:'drawer'}]}),/cycle/);
+ assert.throws(()=>validateManifest({...f,nodes:[]}),/Missing location/);
+});
+test('backup rejects missing files, remote URLs, unknown archive paths and unsupported image data',()=>{
+ const f=backupFixture();
+ assert.throws(()=>readBackupArchive(archive(f,false)),/image reference/);
+ assert.throws(()=>readBackupArchive(archive({...f,nodes:[{...f.nodes[0],photoUrl:'https://example.invalid/image'}]})),/image reference/);
+ assert.throws(()=>readBackupArchive(zipSync({'inventory.json':strToU8(JSON.stringify(f)),'../unsafe':mockJpeg})),/Invalid archive entry/);
+ assert.throws(()=>imageDataUrl(new Uint8Array([1,2,3])),/Unsupported image/);
+ assert.throws(()=>imageDataUrl(new Uint8Array(MAX_IMAGE_BYTES+1)),/Invalid image size/);
+});
+test('backup rejects oversized archive image before restoration',()=>{
+ const f=backupFixture();
+ assert.throws(()=>readBackupArchive(zipSync({'inventory.json':strToU8(JSON.stringify(f)),'photos/loc.jpg':new Uint8Array(MAX_IMAGE_BYTES+1)})),/expanded size/);
+});
+test('backup copy assigns fresh primary keys, remaps references and strips invitations',()=>{
+ const m=readBackupArchive(archive(backupFixture()));
+ m.space.invitations=[{id:'invite',spaceId:'s',email:'test@example.invalid',role:'viewer',inviteCode:'old',createdAt:now,expiresAt:now}];
+ let i=0;const restored=copyBackup(m,()=>`new-${++i}`,'Local');
+ assert.notEqual(restored.space.id,m.space.id);
+ assert.notEqual(restored.nodes[0].id,m.nodes[0].id);
+ assert.equal(restored.belongings[0].allocations[0].nodeId,restored.nodes[0].id);
+ assert.equal(restored.belongings[0].spaceId,restored.space.id);
+ assert.deepEqual(restored.space.invitations,[]);
+ assert.equal(restored.space.members[0].displayName,'Local');
+ assert.doesNotThrow(()=>validateManifest(restored));
+ assert.equal(m.nodes[0].id,'drawer');
 });
