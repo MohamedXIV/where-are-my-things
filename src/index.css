@@ -1,0 +1,76 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+  --font-arabic: "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surface-subtle: var(--bg-surface-subtle);
+  --color-ink: var(--text-ink);
+  --color-ink-muted: var(--text-ink-muted);
+  --color-border-hairline: var(--border-hairline);
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-primary-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+}
+
+:root {
+  --bg-canvas: #f7f8f7;
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #eff2f1;
+  --text-ink: #161f1d;
+  --text-ink-muted: #566360;
+  --border-hairline: #e2e7e5;
+  --accent-primary: #0f6b66;
+  --accent-primary-hover: #0b5652;
+  --accent-soft: #e6f3f2;
+  --accent-ink: #ffffff;
+}
+
+.dark {
+  --bg-canvas: #0d1312;
+  --bg-surface: #141d1b;
+  --bg-surface-subtle: #1c2725;
+  --text-ink: #eef3f2;
+  --text-ink-muted: #96a6a2;
+  --border-hairline: #253330;
+  --accent-primary: #2bb3a9;
+  --accent-primary-hover: #229a91;
+  --accent-soft: #13312f;
+  --accent-ink: #081c1a;
+}
+
+html {
+  font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--text-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[dir="rtl"] {
+  font-family: var(--font-arabic);
+}
+
+.dark body {
+  letter-spacing: 0.008em;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

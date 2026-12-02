@@ -1,0 +1,6 @@
+{
+  "name": "أين أشيائي؟ — Where Are My Things?",
+  "description": "A bilingual Arabic/English offline-first personal and family inventory and travel packing companion.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
