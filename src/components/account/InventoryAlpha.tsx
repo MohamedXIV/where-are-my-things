@@ -32,7 +32,8 @@ export function InventoryAlpha({actorId,spaceId,canWrite}:{actorId:string;spaceI
   if(!active.current)return;
   setPending(state.pending);
   // Only show previously downloaded data after this account's membership was loaded.
-  if(state.cached){setSnap(state.cached.snapshot);setStale(true);}
+  // Never display disk contents before a successful authorization check in this mount.
+  // The existing in-memory snapshot remains available during a network outage.
   try{
    // Re-authorize before writing or reading a cached space.
    const current=await pullInventory(actorId,spaceId);
