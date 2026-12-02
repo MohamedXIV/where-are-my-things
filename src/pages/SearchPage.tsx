@@ -20,7 +20,7 @@ function LocalSearchWorkspace({spaceId}:{spaceId:string}){
  return <div className="space-y-6">
   <h1 className="text-2xl font-bold tracking-tight text-ink">{t('search.title')}</h1>
   {!model?<p role="status">{t('common.loading')}</p>:<>
-   <InventorySearchView key={model.scope} model={model} renderResult={(item:Belonging)=><ItemCard belonging={item} nodesMap={new Map(model.nodesMap)} layout="row" onQuickMove={i=>setMovingId(i.id)}/>} expandQuery={async query=>{
+   <InventorySearchView key={model.scope} model={model} renderResult={(item:Belonging)=><ItemCard belonging={item} nodesMap={model.nodesMap} layout="row" onQuickMove={i=>setMovingId(i.id)}/>} expandQuery={async query=>{
     const res=await aiService.translateNaturalSearch({spaceId,query});
     if(!res.ok||!res.data)throw new Error('AI unavailable');
     return res.data.keywords;

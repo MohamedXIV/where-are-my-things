@@ -9,7 +9,7 @@ import { PhotoSurface } from './PhotoSurface';
 
 interface ItemCardProps {
   belonging: Belonging;
-  nodesMap: Map<string, ContainmentNode>;
+  nodesMap: ReadonlyMap<string, ContainmentNode>;
   onQuickMove?: (belonging: Belonging) => void;
   layout?: 'grid' | 'row';
 }

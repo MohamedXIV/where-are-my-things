@@ -1,0 +1,7 @@
+# Shared inventory read model — search vertical slice
+
+Stacked on #33. A typed, source-independent InventoryReadModel provides scoped items, nodes and a breadcrumb map. Local adapter loads both tables in one Dexie read transaction and filters deleted/foreign-space records; it rejects stale scope results. Cloud adapter consumes the already authorized projected snapshot, never the demo database. It preserves its narrower schema instead of inventing missing category, tags, timestamps or photos.
+
+Both modes use InventorySearchView and the same generic weighted search algorithm: Arabic normalization, Egyptian/English synonyms, names and location breadcrumbs. Local metadata remains searchable where available. Search URLs support q, clearing and back navigation. Existing local ItemCard, move dialog and opt-in AI search affordance remain; cloud uses its existing queue-backed move action and no AI expansion. Cloud results include optimistic inventory when available. Both views retain their own authorized command handling.
+
+This is a shared read model and first shared feature view, not a complete CRUD repository. Capture, item details, rich item metadata, photos, move UI, trip UI and write ports still need consolidation. Local and cloud data remain separate. No local-to-cloud migration, new Supabase migration, Google OAuth, billing or deployment change. Three domain tests cover local scope, bilingual cloud matching and optimistic search. Actual browser rendering, live-query scope changes and real sessions remain unverified.

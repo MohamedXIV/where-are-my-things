@@ -1,3 +1,4 @@
+import {localInventoryReadModel,cloudInventoryReadModel} from '../inventoryReadModel';
 import {workspacePage,effectiveWorkspacePage} from '../workspaceNavigation';
 import {formatBreadcrumb as formatSharedBreadcrumb} from '../containment';
 import {zipSync,strToU8} from 'fflate';
@@ -401,4 +402,31 @@ test('shared breadcrumb resolves minimal cloud node data without fake local reco
  const nodes=new Map([['room',{id:'room',name:'Room',parentId:null}],['drawer',{id:'drawer',name:'Drawer',parentId:'room'}]]);
  assert.equal(formatSharedBreadcrumb('drawer',nodes,'en'),'Room / Drawer');
  assert.equal(formatSharedBreadcrumb('missing',nodes,'ar'),'');
+});
+
+test('local inventory read model excludes deleted and foreign-space records',()=>{
+ const item:Belonging={id:'key',spaceId:'space-1',name:'Key',category:'keys',tags:['red'],trackingMode:'individual',totalQuantity:1,isContainer:false,photos:[],allocations:[{id:'a',nodeId:'drawer',state:'stored',quantity:1}],version:1,createdAt:now,updatedAt:now};
+ const model=localInventoryReadModel('space-1',[item,{...item,id:'deleted',deletedAt:now},{...item,id:'foreign',spaceId:'space-2'}],[makeNode({id:'drawer',name:'Drawer'}),makeNode({id:'foreign-node',name:'Other',spaceId:'space-2'}),makeNode({id:'deleted-node',name:'Deleted',deletedAt:now})]);
+ assert.deepEqual(model.items.map(i=>i.id),['key']);
+ assert.deepEqual(model.nodes.map(n=>n.id),['drawer']);
+ assert.equal(model.scope,'space-1');
+ assert.equal(searchInventory('red drawer',model.items,model.nodesMap)[0]?.belonging.id,'key');
+});
+test('cloud read model supports shared Egyptian Arabic search without fabricating metadata',()=>{
+ const snapshot:InventorySnapshot={nodes:[{id:'room',name:'Bedroom',kind:'location',parentId:null,version:1},{id:'drawer',name:'Drawer',kind:'location',parentId:'room',version:1}],items:[{id:'key',name:'Red Key',quantity:1,version:1,isContainer:false,allocations:[{id:'a',nodeId:'drawer',state:'stored',lentTo:null,quantity:1}]}]};
+ const model=cloudInventoryReadModel('actor-a','space-1',snapshot);
+ const matches=searchInventory('المِفتاح الاحمر',model.items,model.nodesMap);
+ assert.equal(matches[0]?.belonging.id,'key');
+ assert.equal(matches[0]?.primaryBreadcrumbEn,'Bedroom / Drawer');
+ assert.equal(searchInventory('الدرج',model.items,model.nodesMap)[0]?.belonging.id,'key');
+ assert.equal(searchInventory('electronics',model.items,model.nodesMap).length,0);
+ assert.equal('category' in model.items[0],false);
+ assert.notEqual(model.scope,cloudInventoryReadModel('actor-b','space-1',snapshot).scope);
+ assert.notEqual(model.scope,cloudInventoryReadModel('actor-a','space-2',snapshot).scope);
+});
+test('cloud search uses locally projected dependent inventory and does not mutate confirmed records',()=>{
+ const projected=projectInventory(emptyCloud,cloudPrefix);
+ const model=cloudInventoryReadModel('actor','space',projected);
+ assert.equal(searchInventory('بطاريات',model.items,model.nodesMap)[0]?.belonging.id,'item');
+ assert.equal(emptyCloud.items.length,0);
 });

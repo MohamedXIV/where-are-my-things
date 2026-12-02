@@ -1,4 +1,4 @@
-import {useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {Search,Sparkles,X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
@@ -14,6 +14,7 @@ export function InventorySearchView<T extends SearchableBelonging,N extends Sear
  const [expansion,setExpansion]=useState<{query:string;keywords:string;failed:boolean}|null>(null);
  const [busy,setBusy]=useState(false);
  const generation=useRef(0);
+ useEffect(()=>{generation.current++;setBusy(false);setExpansion(null);return()=>{generation.current++;};},[query,model.scope]);
  const effectiveQuery=expansion?.query===query&&!expansion.failed?query+' '+expansion.keywords:query;
  const matches=useMemo(()=>searchInventory(effectiveQuery,model.items,model.nodesMap),[effectiveQuery,model]);
  function change(value:string){
