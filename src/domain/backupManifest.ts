@@ -4,7 +4,7 @@ import type {Space,Belonging,ContainmentNode,MovementEvent,Trip,PackingTemplate}
 
 export const MAX_ARCHIVE_BYTES=50*1024*1024;
 const MAX_EXPANDED_BYTES=100*1024*1024;
-const MAX_IMAGE_BYTES=5*1024*1024;
+export const MAX_IMAGE_BYTES=5*1024*1024;
 const MAX_ENTRIES=2000;
 const id=z.string().min(1).max(160);
 const text=z.string().max(10000);
