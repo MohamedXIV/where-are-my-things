@@ -7,6 +7,7 @@ import { supabase } from '../../services/supabase';
 import { platformAdapter } from '../../platform/browserAdapter';
 import { applyThemeToDocument, useAppStore } from '../../store/useAppStore';
 import { accountCopy } from './accountCopy';
+import { InventoryAlpha } from './InventoryAlpha';
 
 export function CloudAccountGate() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -73,13 +74,13 @@ export function CloudAccountGate() {
             <Button variant="outline" disabled={busy} onClick={() => void signOut()}>{t.signOut}</Button>
           </div>
           {/* A new user ID creates a new workspace component, clearing all prior account state. */}
-          <FamilyWorkspace key={session.user.id} />
+          <FamilyWorkspace key={session.user.id} actorId={session.user.id} />
         </>}
     </div>
   </main>;
 }
 
-function FamilyWorkspace() {
+function FamilyWorkspace({ actorId }: { actorId: string }) {
   const t = accountCopy[useAppStore(s => s.language)];
   const language = useAppStore(s => s.language);
   const [spaces, setSpaces] = useState<AccountSpace[]>([]);
@@ -132,6 +133,7 @@ function FamilyWorkspace() {
         </button>)}
       </div>
     </section>
+    {selected && <InventoryAlpha key={actorId + ':' + selected.id} actorId={actorId} spaceId={selected.id} canWrite={selected.role !== 'viewer'} />}
     {selected && <section className={section}>
       <h2 className="font-semibold">{t.members}</h2>
       {selected.members.map(m => <div key={m.id} className="flex items-center justify-between gap-2">

@@ -1,0 +1,35 @@
+import { z } from 'zod';
+import { supabase } from './supabase';
+
+const allocation = z.object({id:z.string(),nodeId:z.string().nullable(),state:z.enum(['stored','unknown','lent']),lentTo:z.string().nullable(),quantity:z.number().int().positive()});
+const snapshot = z.object({
+ nodes:z.array(z.object({id:z.string(),name:z.string(),parentId:z.string().nullable(),kind:z.enum(['location','container']),version:z.number().int()})),
+ items:z.array(z.object({id:z.string(),name:z.string(),version:z.number().int(),quantity:z.number().int(),isContainer:z.boolean(),allocations:z.array(allocation)})),
+});
+export type InventorySnapshot = z.infer<typeof snapshot>;
+export type InventoryCommand =
+ | {kind:'create'; entityId:string; entityKind:'node'|'item'; name:string; nodeId:string|null; quantity:number}
+ | {kind:'move'; itemId:string; version:number; fromNodeId:string|null; fromState:'stored'|'unknown'|'lent'; fromLentTo:string|null; toNodeId:string|null; quantity:number};
+export interface PendingInventory {
+ spaceId:string; operationId:string; command:InventoryCommand; conflict?:boolean;
+}
+async function rpc(name:string,args:Record<string,unknown>):Promise<unknown>{
+ if(!supabase)throw new Error('Backend unavailable');
+ const {data,error}=await supabase.rpc(name,args);
+ if(error)throw error;
+ return data;
+}
+export function isAccessDenied(error:unknown):boolean{
+ return typeof error==='object' && error!==null && 'code' in error && error.code==='42501';
+}
+export async function pullInventory(actorId:string,spaceId:string):Promise<InventorySnapshot>{
+ return snapshot.parse(await rpc('inventory_snapshot',{p_actor_id:actorId,p_space_id:spaceId}));
+}
+export async function pushInventory(actorId:string,pending:PendingInventory){
+ const p=pending.command;
+ const common={p_actor_id:actorId,p_space_id:pending.spaceId,p_operation_id:pending.operationId};
+ const result=p.kind==='create'
+ ? await rpc('inventory_create',{...common,p_entity_id:p.entityId,p_kind:p.entityKind,p_name:p.name,p_node_id:p.nodeId,p_quantity:p.quantity})
+ : await rpc('inventory_move',{...common,p_belonging_id:p.itemId,p_expected_version:p.version,p_from_node_id:p.fromNodeId,p_from_state:p.fromState,p_from_lent_to:p.fromLentTo,p_to_node_id:p.toNodeId,p_to_state:p.toNodeId?'stored':'unknown',p_lent_to:null,p_quantity:p.quantity,p_note:null});
+ return z.object({status:z.enum(['ok','already_processed','conflict'])}).parse(result).status;
+}
