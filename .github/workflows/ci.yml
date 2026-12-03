@@ -26,3 +26,33 @@ jobs:
       - run: bun run lint
       - run: bun run tsx --test src/domain/__tests__/domain.test.ts
       - run: bun run build
+
+  browser-smoke:
+    name: Chromium local workspace smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VITE_SUPABASE_URL: ''
+      VITE_SUPABASE_ANON_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Install isolated browser test tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/spatial-smoke" --no-save --ignore-scripts playwright@1.51.1
+          "$RUNNER_TEMP/spatial-smoke/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run production browser smoke
+        run: |
+          bun run preview --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:4173/ >/dev/null
+          SMOKE_NODE_MODULES="$RUNNER_TEMP/spatial-smoke" node tests/browser/spatial-smoke.mjs

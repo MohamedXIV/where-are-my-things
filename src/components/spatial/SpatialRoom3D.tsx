@@ -42,9 +42,10 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
   let intersection:IntersectionObserver|undefined;
   let inView=true;
   let lastFrame=-Infinity;
+  canvas.dataset.renderState='starting';
   let active=true;
   const resize=()=>engine?.resize();
-  const fail=()=>{if(active){engine?.stopRenderLoop();setFailed(true);}};
+  const fail=()=>{if(active){canvas.dataset.renderState='failed';engine?.stopRenderLoop();setFailed(true);}};
   try{
    setFailed(false);
    if(!Engine.isSupported())throw new Error('WebGL unavailable');
@@ -82,7 +83,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
     const now=performance.now();
     if(renderPolicy.current&&now-lastFrame<1000/30)return;
     lastFrame=now;
-    try{scene?.render();}catch{fail();}
+    try{scene?.render();if(canvas.dataset.renderState!=='ready')canvas.dataset.renderState='ready';}catch{fail();}
    });
    resize();
   }catch{fail();}
