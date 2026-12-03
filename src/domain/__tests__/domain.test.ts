@@ -1,3 +1,4 @@
+import {spatialSearchTargets,resolveSpatialSearch,parseSpatialSearchRequest} from '../spatialSearch';
 import { APARTMENT_FOCUS, spatialFocusSlice, resolveSpatialFocus } from '../spatialFocus';
 import { projectSpatialView } from '../spatialRoomProjection';
 import { createBabylonSpatialScene } from '../../components/spatial/babylonRoomScene';
@@ -881,4 +882,55 @@ test('rectangular corridor metadata survives version 3 backup restoration',()=>{
  const restored=validateManifest(copyBackup(backup,()=> 'apartment-copy-'+(++i),'Me'));
  assert.equal(restored.spatialDocuments?.[0].rooms.find(r=>r.name==='Hall')?.kind,'corridor');
  assert.equal(restored.spatialDocuments?.[0].rooms[0].kind,undefined);
+});
+
+test('visual search enumerates exact stored locations, quantities and independently linked zones',()=>{
+ const m=validateManifest(backupFixture()),node=m.nodes[0],item=m.belongings[0];
+ const model=localInventoryReadModel('s',[{...item,trackingMode:'quantity',totalQuantity:7,allocations:[
+  {id:'a',state:'stored',nodeId:'drawer',quantity:2},{id:'b',state:'stored',nodeId:'drawer',quantity:1},
+  {id:'c',state:'stored',nodeId:'other',quantity:2},{id:'d',state:'unknown',nodeId:null,quantity:1},
+  {id:'e',state:'lent',nodeId:null,lentTo:'Friend',quantity:1}
+ ]}],[node,{...node,id:'other'}]);
+ const doc=spatialFixture();
+ const linked=parseSpatialDocument({...doc,zones:[...doc.zones,{...doc.zones[0],id:'alias'}]},'s');
+ const targets=spatialSearchTargets(model,linked,item.id);
+ assert.equal(targets.length,3);
+ assert.equal(targets[0].quantity,3);assert.equal(targets[1].quantity,3);
+ assert.deepEqual(targets[0].focus,{kind:'object',furnitureId:'desk'});
+ assert.equal(targets[2].quantity,2);assert.equal(targets[2].request.zoneId,null);
+ assert.equal(spatialSearchTargets(model,null,item.id).length,2);
+ assert.ok(spatialSearchTargets(model,{...doc,spaceId:'foreign'},item.id).every(t=>t.request.zoneId===null));
+ assert.deepEqual(parseSpatialSearchRequest(targets[0].request),targets[0].request);
+ assert.equal(parseSpatialSearchRequest({scope:'s',itemId:3,nodeId:'drawer',zoneId:null}),null);
+});
+test('visual search revalidates moved deleted or cross-scope targets and falls back when a marker is removed',()=>{
+ const m=validateManifest(backupFixture()),item=m.belongings[0],node=m.nodes[0],doc=spatialFixture();
+ const model=localInventoryReadModel('s',[item],[node]);
+ const target=spatialSearchTargets(model,doc,item.id)[0];
+ assert.deepEqual(resolveSpatialSearch(model,doc,target.request),target);
+ assert.equal(resolveSpatialSearch(model,doc,{...target.request,scope:'foreign'}),null);
+ const fallback=resolveSpatialSearch(model,{...doc,zones:[]},target.request);
+ assert.equal(fallback?.request.zoneId,null);
+ assert.equal(fallback?.quantity,1);
+ assert.equal(resolveSpatialSearch(localInventoryReadModel('s',[{...item,allocations:[{id:'a',state:'unknown',nodeId:null,quantity:1}]}],[node]),doc,target.request),null);
+ assert.equal(resolveSpatialSearch(localInventoryReadModel('s',[item],[{...node,deletedAt:now}]),doc,target.request),null);
+ assert.equal(resolveSpatialSearch(localInventoryReadModel('s',[{...item,deletedAt:now}],[node]),doc,target.request),null);
+});
+test('Babylon search emphasis applies only to the authorized marker and not the furniture data',()=>{
+ const engine=new NullEngine();
+ try{
+  const doc=spatialFixture(),projection=projectSpatialView(doc,{kind:'object',furnitureId:'desk'})!;
+  const highlighted=createBabylonSpatialScene(engine,projection,new Set(['drawer']),undefined,'zone');
+  try{
+   assert.equal(highlighted.scene.getMeshById('zone:zone')?.renderingGroupId,2);
+   assert.equal(highlighted.markerLocations.get('zone:zone'),'drawer');
+   highlighted.scene.render();
+  }finally{highlighted.scene.dispose();}
+  const hidden=createBabylonSpatialScene(engine,projection,new Set(),undefined,'zone');
+  try{
+   assert.equal(hidden.scene.getMeshById('zone:zone')?.renderingGroupId,1);
+   assert.equal(hidden.markerLocations.size,0);
+  }finally{hidden.scene.dispose();}
+  assert.equal(doc.revision,1);
+ }finally{engine.dispose();}
 });

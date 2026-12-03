@@ -48,12 +48,13 @@ interface Props<T extends LocationInventoryItem & { isContainer: boolean }, N ex
   model: InventoryReadModel<T, N>;
   renderPhoto: (item: T, name: string) => ReactNode;
   transfer?: TransferConfig;
+  reveal?:{key:string;nodeId:string;itemId:string};
   /** Renderer slot is not authoritative: open a location by its existing inventory ID. */
   renderWorkspace?: (openLocation: (nodeId: string) => void) => ReactNode;
 }
 
 /** Scope changes must remount this component. Transfers are optional and use the existing writer. */
-export function LocationInventoryPanels<T extends LocationInventoryItem & { isContainer: boolean }, N extends SearchNode>({ model, renderPhoto, transfer, renderWorkspace }: Props<T, N>) {
+export function LocationInventoryPanels<T extends LocationInventoryItem & { isContainer: boolean }, N extends SearchNode>({ model, renderPhoto, transfer, renderWorkspace, reveal }: Props<T, N>) {
   const language = useAppStore(s => s.language);
   const t = copy[language];
   const m = transferCopy[language];
@@ -94,6 +95,13 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
   const displayed = openWindows.filter(w=>!w.minimized).sort((a,b)=>a.nodeId.localeCompare(b.nodeId));
   const available = model.nodes;
   const openLocation = (id: string) => session.open(id, allowed, bounds);
+  const revealed=useRef<string|null>(null);
+  const revealKey=reveal?.key,nodeId=reveal?.nodeId;
+  useEffect(()=>{
+    if(!revealKey||!nodeId||!hostWidth||!allowed.has(nodeId)||revealed.current===revealKey)return;
+    revealed.current=revealKey;
+    store.getState().open(nodeId,allowed,{width:desktop?hostWidth:WINDOW_HOST.minDesktopWidth,height:WINDOW_HOST.desktopHeight});
+  },[revealKey,nodeId,hostWidth,desktop,allowed,store]);
   const ui = language==='ar' ? { floating:'نوافذ عائمة', docked:'نوافذ مرتبة', restore:'استعادة', close:'إغلاق' } : { floating:'Floating windows', docked:'Docked panels', restore:'Restore', close:'Close' };
   const nameOf = (item: T) => language === 'ar' ? item.nameAr || item.name : item.name;
   const breadcrumb = (id: string) => formatBreadcrumb(id, model.nodesMap, language);
@@ -179,7 +187,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
             {rows.map(({item, allocation}) => {
               const source: PanelTransferDraft = { scope: model.scope, itemId: item.id, version: item.version, allocationId: allocation.id, sourceNodeId: id, destinationNodeId: '', quantity: allocation.quantity };
               const movable = !!transfer && canTransferPanelRow(item, id, transfer.policy) && visible.some(other => other !== id && !transfer.policy.blockedNodeIds.has(other));
-              return <div key={JSON.stringify([item.id, allocation.id])} className="rounded-lg border border-border-hairline bg-surface p-2 min-w-0">
+              return <div key={JSON.stringify([item.id, allocation.id])} className={"rounded-lg border bg-surface p-2 min-w-0 "+(reveal?.nodeId===id&&reveal.itemId===item.id?"border-accent ring-2 ring-accent":"border-border-hairline")}>
               <Link to={'/items/' + item.id} className={view === 'list' ? 'flex items-center gap-2' : 'block'}>
               <div className={view === 'list' ? 'w-14 h-14 shrink-0' : 'aspect-square w-full'}>{renderPhoto(item, nameOf(item))}</div>
               <div className="min-w-0 text-sm">

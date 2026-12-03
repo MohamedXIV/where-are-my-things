@@ -14,12 +14,13 @@ interface Props {
   openLocation: (id: string) => void;
   language: 'en' | 'ar';
   interactive?: boolean;
+  highlightZoneId?:string|null;
   focus?: SpatialFocus;
   onFocus?: (focus:SpatialFocus)=>void;
 }
 
 /** Initial renderer, not an editor: consumes a validated document; no Babylon dependency. */
-export function SpatialFloorPlan({document: source, spaceId, allowedLocations, openLocation, language, interactive=true,focus:requested=APARTMENT_FOCUS,onFocus}: Props) {
+export function SpatialFloorPlan({document: source, spaceId, allowedLocations, openLocation, language, interactive=true,focus:requested=APARTMENT_FOCUS,onFocus,highlightZoneId}: Props) {
   const focus=resolveSpatialFocus(source,requested),doc=spatialFocusSlice(source,focus);
   const empty = language==='ar' ? 'لا توجد غرف في المخطط.' : 'No rooms in this floor plan.';
   const title = language==='ar' ? 'المخطط ثنائي الأبعاد' : '2D floor plan';
@@ -44,7 +45,7 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
   const zones = doc.zones.flatMap(zone=>{
     const position=zoneWorldPosition(doc,zone);
     return position?[{zone,position,locationId:resolveZoneLocation(doc,zone.id,spaceId,allowedLocations)}]:[];
-  });
+  }).sort((a,b)=>Number(a.zone.id===highlightZoneId)-Number(b.zone.id===highlightZoneId));
   const vertices=[...footprints.flatMap(r=>r.vertices),...furniture.flatMap(f=>f.vertices),...zones.map(z=>z.position)];
   const xs=vertices.map(v=>v.x), zs=vertices.map(v=>v.z);
   const x=Math.min(...xs)-PLAN_STYLE.margin,z=Math.min(...zs)-PLAN_STYLE.margin;
@@ -68,7 +69,8 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
         {parts.map(part=><polygon key={part.key} points={points(part.vertices)} fill={FURNITURE_COLORS[part.color]} stroke="#826044" strokeWidth={PLAN_STYLE.furnitureStroke}/>)}
       </g>)}
       {zones.map(({zone,position,locationId})=><g key={zone.id}>
-        <circle cx={position.x} cy={position.z} r={PLAN_STYLE.zoneRadius} fill={locationId?'#167b76':'#a4a4a4'} stroke="white" strokeWidth={PLAN_STYLE.furnitureStroke}
+        {locationId&&zone.id===highlightZoneId&&<circle cx={position.x} cy={position.z} r={PLAN_STYLE.zoneRadius*2.3} fill="#f6b73c" fillOpacity={0.35} stroke="#bd7415" strokeWidth={PLAN_STYLE.furnitureStroke} pointerEvents="none"/>}
+        <circle cx={position.x} cy={position.z} r={locationId&&zone.id===highlightZoneId?PLAN_STYLE.zoneRadius*1.4:PLAN_STYLE.zoneRadius} fill={locationId?(zone.id===highlightZoneId?'#bd7415':'#167b76'):'#a4a4a4'} stroke="white" strokeWidth={PLAN_STYLE.furnitureStroke}
           role={interactive&&locationId?'button':undefined} tabIndex={interactive&&locationId?0:undefined} aria-label={name(zone)}
           className={interactive&&locationId?'cursor-pointer focus-visible:stroke-black':''}
           onClick={()=>{if(interactive&&locationId)openLocation(locationId);}}
@@ -78,7 +80,7 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
       </g>)}
     </svg>
     {interactive&&zones.some(z=>z.locationId)&&<div className="shrink-0 max-h-28 overflow-auto px-3 pb-2 flex flex-wrap gap-1" aria-label={language==='ar'?'مناطق التخزين المرتبطة':'Linked storage zones'}>
-      {zones.map(({zone,locationId})=>locationId&&<button type="button" key={zone.id} className="rounded-lg border border-border-hairline bg-surface px-2 py-2 text-xs hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent" onClick={()=>openLocation(locationId)}>{name(zone)}</button>)}
+      {zones.map(({zone,locationId})=>locationId&&<button type="button" key={zone.id} className={"rounded-lg border bg-surface px-2 py-2 text-xs hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent "+(zone.id===highlightZoneId?"border-amber-600 ring-2 ring-amber-500":"border-border-hairline")} onClick={()=>openLocation(locationId)}>{name(zone)}</button>)}
     </div>}
   </div>;
 }

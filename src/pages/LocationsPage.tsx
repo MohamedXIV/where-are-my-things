@@ -11,7 +11,8 @@ import {
   Star,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { parseSpatialSearchRequest } from '../domain/spatialSearch';
 import { LocalSpatialInventory } from '../components/spatial/LocalSpatialInventory';
 import { localMoveWriter } from '../services/localInventoryWriter';
 import type { MoveRequest } from '../domain/inventoryWrites';
@@ -28,6 +29,8 @@ export function LocationsPage() {
   const { t } = useTranslation();
   const { activeSpaceId, language } = useAppStore();
 
+  const location=useLocation();
+  const searchRequest=useMemo(()=>parseSpatialSearchRequest(location.state?.spatialSearch),[location.state]);
   const panelModel = useLocalInventoryReadModel(activeSpaceId);
   const tripGate = useLiveQuery(async () => ({scope: activeSpaceId, hasTrips: (await db.trips.where('spaceId').equals(activeSpaceId).toArray()).some(trip=>!trip.deletedAt)}), [activeSpaceId]);
   const panelPolicy = useMemo(()=>({blockedNodeIds:new Set<string>(),blockedItemIds:new Set<string>()}),[]);
@@ -300,7 +303,7 @@ export function LocationsPage() {
         </div>
       )}
 
-      {panelModel && <LocalSpatialInventory key={panelModel.scope} model={panelModel} transfer={{policy:panelPolicy,disabled:panelDisabled,write:writePanelMove}} />}
+      {panelModel && <LocalSpatialInventory key={panelModel.scope} model={panelModel} searchRequest={searchRequest} searchRequestKey={location.key} transfer={{policy:panelPolicy,disabled:panelDisabled,write:writePanelMove}} />}
 
       {tripGate?.scope===activeSpaceId && tripGate.hasTrips && <p className="text-xs text-ink-muted">{language==='ar'?'النقل بين النوافذ متوقف مؤقتًا في المساحات التي تحتوي على رحلات؛ استخدم واجهة التعبئة الحالية.':'Panel transfers are temporarily disabled in workspaces with trips; use the existing packing workflow.'}</p>}
 

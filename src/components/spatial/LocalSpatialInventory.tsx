@@ -1,9 +1,10 @@
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { generateUuid } from '../../db/dexie';
 import { readLocalSpatialDocument, saveLocalSpatialDocument } from '../../db/spatialDocuments';
 import { newSpatialDocument } from '../../domain/spatialEdits';
 import { APARTMENT_FOCUS, resolveSpatialFocus, type SpatialFocus } from '../../domain/spatialFocus';
+import { resolveSpatialSearch, type SpatialSearchRequest } from '../../domain/spatialSearch';
 import type { SpatialDocument } from '../../domain/spatialDocument';
 import type { InventoryReadModel } from '../../domain/inventoryReadModel';
 import type { MoveWriter } from '../../domain/inventoryWrites';
@@ -21,11 +22,13 @@ const SpatialRoom3D=lazy(()=>import('./SpatialRoom3D'));
 
 interface Props {
  model: InventoryReadModel<Belonging,ContainmentNode>;
+ searchRequest?:SpatialSearchRequest|null;
+ searchRequestKey?:string;
  transfer:{policy:PanelTransferPolicy;disabled:boolean;write:MoveWriter};
 }
 
 /** Local alpha only. Parent keys this by authorized workspace scope. */
-export function LocalSpatialInventory({model,transfer}:Props){
+export function LocalSpatialInventory({model,transfer,searchRequest,searchRequestKey}:Props){
  const language=useAppStore(s=>s.language),spaceId=model.scope;
  const t=language==='ar'?{title:'المخطط المكاني (محلي)',create:'إنشاء مخطط',name:'مخطط المنزل',show:'إظهار المخطط',hide:'إخفاء المخطط',build:'وضع البناء',inventory:'وضع المقتنيات',error:'تعذّر تحميل المخطط أو حفظه. حدّث الصفحة وحاول مجددًا.',local:'المخطط محفوظ على هذا الجهاز ويُضمّن في النسخة الاحتياطية.'}:{title:'Spatial layout (local)',create:'Create layout',name:'Home layout',show:'Show floor plan',hide:'Hide floor plan',build:'Build mode',inventory:'Inventory mode',error:'Could not load or save the layout. Refresh and try again.',local:'The layout is stored on this device and included in backups.'};
  const result=useLiveQuery(async()=>{
@@ -48,6 +51,23 @@ export function LocalSpatialInventory({model,transfer}:Props){
  const [error,setError]=useState(false);
  const lock=useRef(false);
  const allowed=useMemo(()=>new Set(model.nodesMap.keys()),[model.nodesMap]);
+ const [dismissedKey,setDismissedKey]=useState<string|undefined>(undefined);
+ const activeRequest=searchRequest?.scope===spaceId&&searchRequestKey!==dismissedKey?searchRequest:null;
+ const target=useMemo(()=>ready&&activeRequest?resolveSpatialSearch(model,doc,activeRequest):null,[ready,model,doc,activeRequest]);
+ const applied=useRef<string|undefined>(undefined);
+ const sectionRef=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  if(!ready||!activeRequest||!searchRequestKey||applied.current===searchRequestKey)return;
+  applied.current=searchRequestKey;
+  if(target){
+   setBuild(false);
+   if(target.focus){setFocus(target.focus);setShow(true);}
+  }
+  sectionRef.current?.scrollIntoView({block:'start'});
+ },[ready,activeRequest,searchRequestKey,target]);
+ const searchCopy=language==='ar'?{found:'مكان المقتنى',fallback:'مكان التخزين غير مرتبط حاليًا بالمخطط؛ تم إتاحة نافذته العادية.',stale:'تغيّر مكان المقتنى أو لم يعد متاحًا. ابحث عنه مجددًا.',clear:'إزالة التمييز'}:{found:'Located belonging',fallback:'This storage location is not currently linked to the layout; its ordinary inventory panel is available.',stale:'The belonging moved or is no longer available. Search again.',clear:'Clear highlight'};
+ const locatedItem=target&&model.items.find(i=>i.id===target.request.itemId);
+ const highlightZoneId=target?.request.zoneId??null;
  async function save(next:SpatialDocument,expectedRevision:number|null){
   if(useAppStore.getState().activeSpaceId!==spaceId)throw new Error('Workspace changed');
   await saveLocalSpatialDocument(spaceId,next,expectedRevision);
@@ -59,7 +79,7 @@ export function LocalSpatialInventory({model,transfer}:Props){
   catch{setError(true);}
   finally{lock.current=false;setBusy(false);}
  }
- return <div className="space-y-3">
+ return <div ref={sectionRef} className="space-y-3 scroll-mt-4">
   <section className="rounded-xl border border-border-hairline bg-surface p-3 space-y-2">
    <h2 className="font-semibold">{t.title}</h2>
    <p className="text-xs text-ink-muted">{t.local}</p>
@@ -84,8 +104,13 @@ export function LocalSpatialInventory({model,transfer}:Props){
     </div>
    </div>}
   </section>
+  {ready&&activeRequest&&<div className="rounded-xl border border-accent bg-surface p-3 space-y-1" role="status">
+   <p className="font-semibold">{target&&locatedItem?searchCopy.found+': '+(language==='ar'?locatedItem.nameAr||locatedItem.name:locatedItem.name)+' ×'+target.quantity:searchCopy.stale}</p>
+   {target&&!target.focus&&<p className="text-xs text-ink-muted">{searchCopy.fallback}</p>}
+   <Button type="button" size="sm" variant="outline" onClick={()=>setDismissedKey(searchRequestKey)}>{searchCopy.clear}</Button>
+  </div>}
   {doc&&build&&<SpatialBuildControls key={doc.id} document={doc} nodes={model.nodes} language={language} save={save}/>}
-  <LocationInventoryPanels model={model} transfer={{...transfer,disabled:transfer.disabled||build}} renderPhoto={(item,name)=><PhotoSurface key={item.photos[0]?.thumbUrl||item.photos[0]?.dataUrl||'empty'} src={item.photos[0]?.thumbUrl||item.photos[0]?.dataUrl} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}
-    renderWorkspace={doc&&show?(openLocation)=>renderer==='3d'&&doc.rooms.length>0?<SpatialRendererBoundary language={language} onFallback={fallback}><Suspense fallback={<p role="status" className="p-4 text-sm text-ink-muted">{viewCopy.loading}</p>}><SpatialRoom3D document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build} onFallback={fallback}/></Suspense></SpatialRendererBoundary>:<SpatialFloorPlan document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build}/>:undefined}/>
+  <LocationInventoryPanels model={model} reveal={target&&searchRequestKey?{key:searchRequestKey,nodeId:target.request.nodeId,itemId:target.request.itemId}:undefined} transfer={{...transfer,disabled:transfer.disabled||build}} renderPhoto={(item,name)=><PhotoSurface key={item.photos[0]?.thumbUrl||item.photos[0]?.dataUrl||'empty'} src={item.photos[0]?.thumbUrl||item.photos[0]?.dataUrl} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}
+    renderWorkspace={doc&&show?(openLocation)=>renderer==='3d'&&doc.rooms.length>0?<SpatialRendererBoundary language={language} onFallback={fallback}><Suspense fallback={<p role="status" className="p-4 text-sm text-ink-muted">{viewCopy.loading}</p>}><SpatialRoom3D document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build} onFallback={fallback}/></Suspense></SpatialRendererBoundary>:<SpatialFloorPlan document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build}/>:undefined}/>
  </div>;
 }
