@@ -50,7 +50,7 @@ begin
  and app_private.spatial_labels(d) and d->'schemaVersion'='1'::jsonb
  and d->'spaceId'=to_jsonb(p_space_id::text)
  and app_private.spatial_number(d->'revision',1,2147483647)
- and trunc((d->>'revision')::numeric)=(d->>'revision')::numeric
+ and (case when jsonb_typeof(d->'revision')='number' then trunc((d->>'revision')::numeric)=(d->>'revision')::numeric else false end)
  and jsonb_typeof(d->'rooms')='array' and jsonb_typeof(d->'furniture')='array'
  and jsonb_typeof(d->'zones')='array') is not true
  then raise exception 'Invalid spatial document' using errcode='22023'; end if;
@@ -116,7 +116,7 @@ begin
  v_revision:=(p_document->>'revision')::integer;
  select document into previous from app_private.spatial_documents where space_id=p_space_id for update;
  -- Lost response: exact same current document is a safe replay; never overwrite a later revision.
- if previous=p_document and ((p_expected_revision is null and v_revision=1) or p_expected_revision=v_revision-1)
+ if previous=p_document and ((p_expected_revision is null and v_revision=1) or (v_revision>1 and p_expected_revision=v_revision-1))
  then return previous; end if;
  if previous is null then
   if p_expected_revision is not null or v_revision<>1 then raise exception 'Spatial revision conflict' using errcode='40001'; end if;
