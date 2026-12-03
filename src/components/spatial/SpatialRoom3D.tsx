@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents';
 import { type SpatialFocus } from '../../domain/spatialFocus';
+import { spatialZoneLabel } from '../../domain/spatialLabels';
+import { spatialGeometryIndex } from '../../domain/spatialGeometry';
 import { projectSpatialView } from '../../domain/spatialRoomProjection';
 import type { SpatialDocument } from '../../domain/spatialDocument';
 import { createBabylonSpatialScene } from './babylonRoomScene';
@@ -28,6 +30,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
  latest.current={openLocation,interactive,allowedLocations,onFocus};
  const [failed,setFailed]=useState(false);
  const projection=useMemo(()=>doc.spaceId===spaceId?projectSpatialView(doc,focus):null,[doc,focus,spaceId]);
+ const zoneLabels=useMemo(()=>{const index=spatialGeometryIndex(doc);return new Map(doc.zones.map(z=>[z.id,spatialZoneLabel(doc,z,language,index)]));},[doc,language]);
  const allowedKey=JSON.stringify(projection?.zones.map(z=>z.locationId!==null&&allowedLocations.has(z.locationId))??[]);
  const t=language==='ar'?{title:'العرض ثلاثي الأبعاد',help:'اسحب لتدوير الكاميرا، وقرّب أو بعّد بعجلة الفأرة أو بإصبعين.',failed:'تعذّر تشغيل العرض ثلاثي الأبعاد على هذا الجهاز.',large:'هذا العرض يتجاوز حدود العرض ثلاثي الأبعاد الحالية.',back:'العودة إلى 2D',empty:'اختر غرفة',zones:'مناطق التخزين المرتبطة'}:{title:'3D workspace',help:'Drag to orbit; use the wheel or pinch to zoom.',failed:'3D could not start on this device.',large:'This view exceeds the current 3D rendering budget.',back:'Return to 2D',empty:'Choose a room',zones:'Linked storage zones'};
  useEffect(()=>{
@@ -105,7 +108,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
    {failed&&<div className="absolute inset-0 grid place-content-center p-3 gap-2"><p role="alert">{t.failed}</p><Button type="button" onClick={onFallback}>{t.back}</Button></div>}
   </div>
   {interactive&&<div className="shrink-0 max-h-28 overflow-auto p-2 flex flex-wrap gap-1" aria-label={t.zones}>
-   {projection.zones.map(zone=>zone.locationId&&allowedLocations.has(zone.locationId)&&<Button key={zone.id} type="button" size="sm" variant={zone.id===highlightZoneId?"primary":"outline"} onClick={()=>openLocation(zone.locationId!)}>{language==='ar'?zone.nameAr||zone.name:zone.name}</Button>)}
+   {projection.zones.map(zone=>zone.locationId&&allowedLocations.has(zone.locationId)&&<Button key={zone.id} type="button" size="sm" variant={zone.id===highlightZoneId?"primary":"outline"} onClick={()=>openLocation(zone.locationId!)}>{zoneLabels.get(zone.id)??zone.name}</Button>)}
   </div>}
  </div>;
 }
