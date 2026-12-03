@@ -112,7 +112,15 @@ export function copyBackup(m:SpaceBackupManifest,newId:()=>string,ownerName:stri
  const node=(v:string|null|undefined)=>v==null?v:nodeIds.get(v)!;
  const item=(v:string|undefined)=>v===undefined?undefined:itemIds.get(v)!;
  const space:Space={...m.space,id:spaceId,name:m.space.name+' (restored)',nameAr:m.space.nameAr+' (مستعادة)',isPersonal:true,members:[{id:newId(),userId:'user-local',displayName:ownerName||'Me',email:'',role:'owner',joinedAt:now}],invitations:[],version:1,createdAt:now,updatedAt:now};
- const spatialDocuments=m.spatialDocuments?.map(doc=>({...doc,id:newId(),spaceId,revision:1,zones:doc.zones.map(zone=>({...zone,locationId:node(zone.locationId)??null}))}));
+ const spatialDocuments=m.spatialDocuments?.map(doc=>{
+  const roomIds=new Map(doc.rooms.map(r=>[r.id,newId()]));
+  const furnitureIds=new Map(doc.furniture.map(f=>[f.id,newId()]));
+  return {...doc,id:newId(),spaceId,revision:1,
+   rooms:doc.rooms.map(r=>({...r,id:roomIds.get(r.id)!})),
+   furniture:doc.furniture.map(f=>({...f,id:furnitureIds.get(f.id)!,roomId:roomIds.get(f.roomId)!})),
+   zones:doc.zones.map(z=>({...z,id:newId(),locationId:node(z.locationId)??null,anchor:z.anchor.kind==='room'?{kind:'room' as const,roomId:roomIds.get(z.anchor.roomId)!}:{kind:'furniture' as const,furnitureId:furnitureIds.get(z.anchor.furnitureId)!}}))
+  };
+ });
  return {...m,spatialDocuments,space,nodes:m.nodes.map(n=>({...n,id:nodeIds.get(n.id)!,spaceId,parentId:node(n.parentId)??null})),belongings:m.belongings.map(b=>({...b,id:itemIds.get(b.id)!,spaceId,containerNodeId:node(b.containerNodeId)??undefined,photos:b.photos.map(p=>({...p,id:newId()})),allocations:b.allocations.map(a=>({...a,id:newId(),nodeId:node(a.nodeId)??null}))})),movements:m.movements.map(e=>({...e,id:newId(),spaceId,belongingId:item(e.belongingId)!,nodeId:node(e.nodeId)??undefined,fromNodeId:node(e.fromNodeId)??null,toNodeId:node(e.toNodeId)??null,operationId:newId()})),trips:m.trips.map(t=>{
   const bags=new Map(t.bags.map(b=>[b.id,newId()]));
   return {...t,id:newId(),spaceId,bags:t.bags.map(b=>({...b,id:bags.get(b.id)!,containerNodeId:node(b.containerNodeId)!})),entries:t.entries.map(e=>({...e,id:newId(),belongingId:item(e.belongingId),previousNodeId:node(e.previousNodeId),tripBagId:e.tripBagId==null?e.tripBagId:bags.get(e.tripBagId)!}))};
