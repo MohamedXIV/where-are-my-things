@@ -94,6 +94,7 @@ try{
  console.log('PASS: search route opens exact drawer and highlights matching item');
  await button('3D').click();
  await page.locator('canvas[aria-label="3D workspace"]').waitFor();
+ await page.locator('canvas[aria-label="3D workspace"]').scrollIntoViewIfNeeded();
  await button('Reset camera').waitFor();
  await page.waitForFunction(()=>{const canvas=document.querySelector('canvas[aria-label="3D workspace"]');return canvas&&canvas.width>0&&canvas.height>0;});
  await page.locator('canvas[data-render-state="ready"]').waitFor();
