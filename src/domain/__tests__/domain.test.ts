@@ -1,3 +1,4 @@
+import { locationInventoryRows, openLocationPanel } from '../locationInventory';
 import {assertEnqueueBatch,pendingPhotoBytes,MAX_PENDING_COMMANDS,MAX_PENDING_PHOTO_BYTES} from '../photoQueuePolicy';
 import {itemDetailsDraft,prepareItemDetails,localDetailsPatch,historySchema} from '../itemDetails';
 import {cloudDetailId} from '../workspaceNavigation';
@@ -541,4 +542,23 @@ test('batch admission rejects capacity and conflicting queues without dropping e
  assert.throws(()=>assertEnqueueBatch([{...cloudItem,conflict:true}],[cloudPhoto]),/Queue blocked/);
  const big=photoCommand({spaceId:'s',itemId:'item',photoId:'big',blob:new Blob([new Uint8Array(MAX_PENDING_PHOTO_BYTES)]),thumb:new Blob(['x']),createdAt:now});
  assert.throws(()=>assertEnqueueBatch([],[big]),/photo queue is full/);
+});
+
+test('location panels show direct allocation quantities from the current shared projection', () => {
+  const before = cloudInventoryReadModel('actor', 's', projectInventory(emptyCloud, cloudPrefix));
+  const after = cloudInventoryReadModel('actor', 's', projectInventory(emptyCloud, [...cloudPrefix, cloudMove('panel-split', 1, 'drawer', 'bag', 4)]));
+  assert.equal(locationInventoryRows(before, 'drawer')[0]?.allocation.quantity, 10);
+  assert.equal(locationInventoryRows(before, 'bag').length, 0);
+  assert.equal(locationInventoryRows(after, 'drawer')[0]?.allocation.quantity, 6);
+  assert.equal(locationInventoryRows(after, 'bag')[0]?.allocation.quantity, 4);
+  assert.deepEqual(locationInventoryRows(after, 'foreign'), []);
+});
+
+test('location panels reject missing nodes and duplicate opens', () => {
+  const model = cloudInventoryReadModel('actor', 's', projectInventory(emptyCloud, cloudPrefix));
+  assert.deepEqual(openLocationPanel([], 'foreign', model.nodesMap), []);
+  const open = openLocationPanel([], 'drawer', model.nodesMap);
+  assert.deepEqual(openLocationPanel(open, 'drawer', model.nodesMap), ['drawer']);
+  assert.deepEqual(openLocationPanel(open, 'bag', model.nodesMap), ['drawer', 'bag']);
+  assert.deepEqual(open, ['drawer']);
 });

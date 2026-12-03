@@ -1,4 +1,28 @@
-# Product roadmap
+# Approved implementation roadmap
+
+The [approved product vision](APPROVED_PRODUCT_VISION.md) is the scope authority (2026-12-03). The original release gates are retained below; new feature work does not waive them. Inventory first, optional 3D second. Gemini deferred pending separate approval.
+
+| Phase | Work | Tracking |
+| --- | --- | --- |
+| 0 | Consolidation and verification; exact-head CI, review, approval before merge | #38, #15 |
+| 1 | Standalone floating inventory, live location panels and safe transfers | #39 |
+| 2 | Versioned spatial documents and persistence | #40 |
+| 3 | Parametric furniture and stable storage zones | #41 |
+| 4 | Lazy Babylon.js single-room workspace | #42 |
+| 5 | Apartment and 2D floor plan | #43 |
+| 6 | Visual inventory search and navigation | #44 |
+| 7 | Cozy diorama polish, mobile, accessibility and optimization | #45 |
+| 8 | Platform and release verification | #2, #3, #4, #6–#13, #15–#17 |
+| Deferred | Gemini (separate explicit approval required) | #5, #14, #18 |
+
+Phase 1 must work without Babylon.js. Reuse shared inventory reads, writes, quantity allocation, travel restrictions and conflict recovery. No new infrastructure or mandatory spatial setup. Older speculative feature issues remain recorded but are not part of the current implementation sequence.
+
+## Consolidation and release policy
+
+PR #38 is the cumulative alpha foundation. Do not independently merge overlapping #26–#37 after consolidation. CI at baseline 5fcfa658485c20ddbd84ba68516d9d59b60cbe22 passed type checking, domain tests and build (run 46928959841); this is not real browser/HTTP/Storage verification. Maintain the gates in [PRE_GEMINI_ALPHA.md](PRE_GEMINI_ALPHA.md). Do not store sensitive household data until release gates pass. Do not merge, deploy or modify billing without authorization.
+
+## Original release gates (retained)
+
 
 Source-code presence is not proof of production readiness. The [product specification](PRODUCT_SPEC.md) describes the broader vision; this roadmap tracks release gates.
 
@@ -23,11 +47,11 @@ Source-code presence is not proof of production readiness. The [product specific
 
 **Release gate:** do not store real household data until authentication, authorization, sync, quantity integrity and backups pass.
 
-## Later — Mobile and intelligent assistance
+## Later — Mobile and intelligent assistance (AI deferred)
 
 - [ ] Build and test Android via Capacitor, including native camera/gallery, permissions and OAuth redirects.
 - [ ] Verify PWA and Android parity.
-- [ ] Deploy and test optional Gemini features, consent, input validation, rate limiting and quota handling.
+- [ ] Deferred until separately approved: deploy and test optional Gemini features, consent, input validation, rate limiting and quota handling.
 - [ ] Polish batch capture, search, packing suggestions, QR scanning and reminders.
 - [ ] Refine capture speed, accessibility, and mobile packing UX.
 
