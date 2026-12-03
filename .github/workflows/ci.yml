@@ -83,6 +83,39 @@ jobs:
             const r=spawnSync(process.execPath,["tests/cloud/spatial-http.mjs"],{stdio:"inherit",env:{...process.env,SPATIAL_TEST_URL:s.API_URL,SPATIAL_TEST_ANON_KEY:s.ANON_KEY,SPATIAL_TEST_SERVICE_KEY:s.SERVICE_ROLE_KEY}});
             process.exit(r.status??1);
           '
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Install isolated cloud browser tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/spatial-smoke" --no-save --ignore-scripts playwright@1.51.1
+          "$RUNNER_TEMP/spatial-smoke/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build and verify cloud workspace in Chromium
+        run: |
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            import {spawnSync} from "node:child_process";
+            const s=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/spatial-supabase-status.json","utf8"));
+            const env={...process.env,VITE_SUPABASE_URL:s.API_URL,VITE_SUPABASE_ANON_KEY:s.ANON_KEY,VITE_CLOUD_SPATIAL_ALPHA:"true"};
+            const r=spawnSync("bun",["run","build"],{env,stdio:"inherit"});
+            process.exit(r.status??1);
+          '
+          bun run preview --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/cloud-preview.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:4173/ >/dev/null
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            import {spawnSync} from "node:child_process";
+            const s=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/spatial-supabase-status.json","utf8"));
+            const r=spawnSync(process.execPath,["tests/browser/cloud-spatial-smoke.mjs"],{stdio:"inherit",env:{...process.env,SMOKE_NODE_MODULES:process.env.RUNNER_TEMP+"/spatial-smoke",SPATIAL_TEST_URL:s.API_URL,SPATIAL_TEST_ANON_KEY:s.ANON_KEY,SPATIAL_TEST_SERVICE_KEY:s.SERVICE_ROLE_KEY}});
+            process.exit(r.status??1);
+          '
       - name: Stop isolated stack
         if: always()
         run: supabase stop
