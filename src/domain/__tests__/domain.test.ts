@@ -1,3 +1,6 @@
+import {translateFurniture,resizeFurniture,rotateFurniture,resizeFurnitureHeight,MANIPULATION} from '../spatialManipulation';
+import {spatialGeometryIndex} from '../spatialGeometry';
+import {spatialZoneLabel} from '../spatialLabels';
 import {spatialSearchTargets,resolveSpatialSearch,parseSpatialSearchRequest} from '../spatialSearch';
 import { APARTMENT_FOCUS, spatialFocusSlice, resolveSpatialFocus } from '../spatialFocus';
 import { projectSpatialView } from '../spatialRoomProjection';
@@ -933,4 +936,38 @@ test('Babylon search emphasis applies only to the authorized marker and not the 
   }finally{hidden.scene.dispose();}
   assert.equal(doc.revision,1);
  }finally{engine.dispose();}
+});
+
+test('visual furniture transforms snap, respect rotated local axes and clamp dimensions',()=>{
+ const original=spatialFixture().furniture[0];
+ const moved=translateFurniture(original,{x:0.078,z:-0.022},true);
+ assert.ok(Math.abs(moved.position.x-2.1)<1e-9);
+ assert.ok(Math.abs(moved.position.z-1)<1e-9);
+ assert.equal(moved.position.y,original.position.y);
+ const resized=resizeFurniture(original,{x:-0.2,z:0.3},false);
+ assert.ok(Math.abs(resized.dimensions.width-2.6)<1e-9);
+ assert.ok(Math.abs(resized.dimensions.depth-1.4)<1e-9);
+ assert.equal(resized.dimensions.height,original.dimensions.height);
+ assert.equal(rotateFurniture(original,120).yawDegrees,-150);
+ assert.equal(resizeFurnitureHeight(original,-100,false).dimensions.height,0.01);
+ assert.equal(translateFurniture(original,{x:10000,z:-10000},false).position.x,1000);
+ assert.equal(resizeFurniture(original,{x:-10000,z:10000},false).dimensions.width,100);
+ assert.equal(MANIPULATION.step,0.05);
+ assert.deepEqual(original.position,{x:2,y:0,z:1});
+});
+test('graphical edit commits only a visual revision and maintains linked zone identity',()=>{
+ const doc=spatialFixture();
+ const moved=translateFurniture(doc.furniture[0],{x:0.5,z:1},false);
+ const next=editFurnitureTransform(doc,1,'desk',moved);
+ assert.equal(next.revision,2);assert.equal(next.zones[0].locationId,'drawer');
+ assert.equal(next.zones[0].id,doc.zones[0].id);
+ assert.deepEqual(next.furniture[0].position,{x:2.5,y:0,z:2});
+ assert.throws(()=>editFurnitureTransform(next,1,'desk',moved),/revision/);
+ assert.equal(doc.revision,1);
+});
+test('indexed spatial projection preserves positions and contextual zone labels',()=>{
+ const doc=apartmentFixture(),index=spatialGeometryIndex(doc);
+ for(const zone of doc.zones)assert.deepEqual(zoneWorldPosition(doc,zone,index),zoneWorldPosition(doc,zone));
+ assert.equal(spatialZoneLabel(doc,doc.zones[0],'en',index),'Bedroom / Desk / Desk top');
+ assert.equal(spatialZoneLabel(doc,doc.zones[1],'en',index),'Hall / Hall storage');
 });
