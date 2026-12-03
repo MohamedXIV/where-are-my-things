@@ -971,3 +971,21 @@ test('indexed spatial projection preserves positions and contextual zone labels'
  assert.equal(spatialZoneLabel(doc,doc.zones[0],'en',index),'Bedroom / Desk / Desk top');
  assert.equal(spatialZoneLabel(doc,doc.zones[1],'en',index),'Hall / Hall storage');
 });
+
+test('cloud visual search separates authorized actor scope from persisted workspace ID',()=>{
+ const snapshot=projectInventory(emptyCloud,cloudPrefix),doc=spatialFixture();
+ const model=cloudInventoryReadModel('actor-a','s',snapshot);
+ assert.equal(model.spaceId,'s');
+ assert.notEqual(model.scope,model.spaceId);
+ const target=spatialSearchTargets(model,doc,'item')[0];
+ assert.equal(target.request.scope,model.scope);
+ assert.equal(target.request.zoneId,'zone');
+ assert.equal(target.quantity,10);
+ assert.deepEqual(parseSpatialSearchRequest(target.request),target.request);
+ assert.deepEqual(resolveSpatialSearch(model,doc,target.request),target);
+ const otherActor=cloudInventoryReadModel('actor-b','s',snapshot);
+ const otherSpace=cloudInventoryReadModel('actor-a','other',snapshot);
+ assert.equal(resolveSpatialSearch(otherActor,doc,target.request),null);
+ assert.equal(resolveSpatialSearch(otherSpace,doc,target.request),null);
+ assert.equal(spatialSearchTargets(otherSpace,doc,'item')[0].request.zoneId,null);
+});

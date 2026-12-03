@@ -1,7 +1,8 @@
 import type { SpatialDocument } from './spatialDocument';
 import type { SpatialFocus } from './spatialFocus';
 import type { InventoryReadModel } from './inventoryReadModel';
-import type { Belonging, ContainmentNode } from './types';
+import type { SearchableBelonging, SearchNode } from './search';
+import type { ItemAllocation } from './types';
 
 export interface SpatialSearchRequest {
  scope:string; itemId:string; nodeId:string; zoneId:string|null;
@@ -9,17 +10,18 @@ export interface SpatialSearchRequest {
 export interface SpatialSearchTarget {
  request:SpatialSearchRequest; quantity:number; zoneName?:string; zoneNameAr?:string; focus?:SpatialFocus;
 }
-type Model=InventoryReadModel<Belonging,ContainmentNode>;
+type SearchItem=SearchableBelonging & {allocations:readonly Pick<ItemAllocation,'nodeId'|'state'|'quantity'>[];spaceId?:string};
+type Model=InventoryReadModel<SearchItem,SearchNode>;
 
 /** Exact stored allocations only; no guessed positions for unknown/lent items or ancestor containers. */
 export function spatialSearchTargets(model:Model,doc:SpatialDocument|null,itemId:string):SpatialSearchTarget[]{
- const item=model.items.find(i=>i.id===itemId&&i.spaceId===model.scope&&!i.deletedAt);
+ const item=model.items.find(i=>i.id===itemId&&(i.spaceId===undefined||i.spaceId===model.spaceId)&&!i.deletedAt);
  if(!item)return [];
  const quantities=new Map<string,number>();
  for(const a of item.allocations){
   if(a.state==='stored'&&a.nodeId&&model.nodesMap.has(a.nodeId))quantities.set(a.nodeId,(quantities.get(a.nodeId)??0)+a.quantity);
  }
- const zones=doc?.spaceId===model.scope?doc.zones:[];
+ const zones=doc?.spaceId===model.spaceId?doc.zones:[];
  const targets:SpatialSearchTarget[]=[];
  for(const [nodeId,quantity] of quantities){
   const base={scope:model.scope,itemId,nodeId};
@@ -35,7 +37,7 @@ export function parseSpatialSearchRequest(input:unknown):SpatialSearchRequest|nu
  if(!input||typeof input!=='object')return null;
  const r=input as Record<string,unknown>;
  const valid=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=160;
- if(!valid(r.scope)||!valid(r.itemId)||!valid(r.nodeId)||!(r.zoneId===null||valid(r.zoneId)))return null;
+ if(typeof r.scope!=='string'||!r.scope.length||r.scope.length>1024||!valid(r.itemId)||!valid(r.nodeId)||!(r.zoneId===null||valid(r.zoneId)))return null;
  return {scope:r.scope,itemId:r.itemId,nodeId:r.nodeId,zoneId:r.zoneId};
 }
 
