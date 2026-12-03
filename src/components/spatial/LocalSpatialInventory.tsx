@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { generateUuid } from '../../db/dexie';
 import { readLocalSpatialDocument, saveLocalSpatialDocument } from '../../db/spatialDocuments';
@@ -14,6 +14,9 @@ import { PhotoSurface } from '../items/PhotoSurface';
 import { Button } from '../ui/button';
 import { SpatialBuildControls } from './SpatialBuildControls';
 import { SpatialFloorPlan } from './SpatialFloorPlan';
+import { SpatialRendererBoundary } from './SpatialRendererBoundary';
+import { Select } from '../ui/input';
+const SpatialRoom3D=lazy(()=>import('./SpatialRoom3D'));
 
 interface Props {
  model: InventoryReadModel<Belonging,ContainmentNode>;
@@ -31,6 +34,11 @@ export function LocalSpatialInventory({model,transfer}:Props){
  const ready=result?.scope===spaceId;
  const doc=ready?result.doc:null;
  const [show,setShow]=useState(true);
+ const [renderer,setRenderer]=useState<'2d'|'3d'>('2d');
+ const [selectedRoom,setSelectedRoom]=useState('');
+ const roomId=doc?.rooms.some(r=>r.id===selectedRoom)?selectedRoom:doc?.rooms[0]?.id??'';
+ const fallback=()=>setRenderer('2d');
+ const viewCopy=language==='ar'?{room:'اختر الغرفة',loading:'جارٍ تحميل العرض ثلاثي الأبعاد…'}:{room:'Choose room',loading:'Loading 3D renderer…'};
  const [build,setBuild]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState(false);
@@ -55,12 +63,15 @@ export function LocalSpatialInventory({model,transfer}:Props){
    {ready&&!result.error&&!doc&&<Button type="button" disabled={busy} onClick={()=>void create()}>{t.create}</Button>}
    {doc&&<div className="flex flex-wrap gap-2">
     <Button type="button" size="sm" variant="outline" onClick={()=>{setShow(!show);if(show)setBuild(false);}}>{show?t.hide:t.show}</Button>
+    <Button type="button" size="sm" variant={renderer==='2d'?'primary':'outline'} aria-pressed={renderer==='2d'} onClick={()=>{setShow(true);setRenderer('2d');}}>2D</Button>
+    <Button type="button" size="sm" variant={renderer==='3d'?'primary':'outline'} aria-pressed={renderer==='3d'} disabled={!roomId} onClick={()=>{setShow(true);setRenderer('3d');}}>3D</Button>
     <Button type="button" size="sm" variant={build?'primary':'outline'} aria-pressed={build} onClick={()=>{setShow(true);setBuild(true);}}>{t.build}</Button>
     <Button type="button" size="sm" variant={!build?'primary':'outline'} aria-pressed={!build} onClick={()=>setBuild(false)}>{t.inventory}</Button>
    </div>}
+   {doc&&show&&renderer==='3d'&&doc.rooms.length>1&&<Select aria-label={viewCopy.room} value={roomId} onChange={e=>setSelectedRoom(e.target.value)}>{doc.rooms.map(room=><option key={room.id} value={room.id}>{language==='ar'?room.nameAr||room.name:room.name}</option>)}</Select>}
   </section>
   {doc&&build&&<SpatialBuildControls key={doc.id} document={doc} nodes={model.nodes} language={language} save={save}/>}
   <LocationInventoryPanels model={model} transfer={{...transfer,disabled:transfer.disabled||build}} renderPhoto={(item,name)=><PhotoSurface key={item.photos[0]?.thumbUrl||item.photos[0]?.dataUrl||'empty'} src={item.photos[0]?.thumbUrl||item.photos[0]?.dataUrl} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}
-    renderWorkspace={doc&&show?(openLocation)=><SpatialFloorPlan document={doc} spaceId={spaceId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build}/>:undefined}/>
+    renderWorkspace={doc&&show?(openLocation)=>renderer==='3d'&&roomId?<SpatialRendererBoundary language={language} onFallback={fallback}><Suspense fallback={<p role="status" className="p-4 text-sm text-ink-muted">{viewCopy.loading}</p>}><SpatialRoom3D document={doc} roomId={roomId} spaceId={spaceId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build} onFallback={fallback}/></Suspense></SpatialRendererBoundary>:<SpatialFloorPlan document={doc} spaceId={spaceId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build}/>:undefined}/>
  </div>;
 }

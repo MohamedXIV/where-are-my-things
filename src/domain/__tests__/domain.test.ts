@@ -1,3 +1,7 @@
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { projectSpatialRoom, babylonYawRadians } from '../spatialRoomProjection';
+import { createBabylonRoomScene } from '../../components/spatial/babylonRoomScene';
 import { FURNITURE_CATALOG, furnitureTemplate, furnitureParts } from '../furnitureCatalog';
 import { addTemplateFurniture, updateTemplateFurniture } from '../furnitureEdits';
 import { applySpatialEdit, newSpatialDocument, validateSpatialSave } from '../spatialEdits';
@@ -779,4 +783,44 @@ test('template slots survive backup copy and keep their generated resize semanti
  assert.deepEqual(zone.anchor,{kind:'furniture',furnitureId:box.id});
  const updated=updateTemplateFurniture(restored,1,{...box,dimensions:{...box.dimensions,height:1}});
  assert.equal(updated.zones.find(z=>z.id===zone.id)?.position.y,0.5);
+});
+
+test('3D room projection uses the same furniture coordinates and zone positions as 2D',()=>{
+ const doc=spatialFixture();
+ const projected=projectSpatialRoom(doc,'room')!;
+ assert.equal(projected.room.id,'room');
+ assert.equal(projected.overBudget,false);
+ assert.equal(projected.parts.length,furnitureParts(doc.furniture[0]).length);
+ assert.deepEqual(projected.zones[0].position,zoneWorldPosition(doc,doc.zones[0]));
+ assert.equal(projected.parts[0].yawRadians,-Math.PI/2);
+ assert.equal(babylonYawRadians(180),-Math.PI);
+ assert.equal(projectSpatialRoom(doc,'missing'),null);
+ const other={...doc,rooms:[...doc.rooms,{...doc.rooms[0],id:'other'}]};
+ assert.equal(projectSpatialRoom(other,'other')?.parts.length,0);
+ assert.equal(projectSpatialRoom(other,'other')?.zones.length,0);
+});
+test('Babylon NullEngine room scene creates meshes and respects authorized marker identity',()=>{
+ const engine=new NullEngine();
+ try{
+  const doc=spatialFixture(), projection=projectSpatialRoom(doc,'room')!;
+  const result=createBabylonRoomScene(engine,projection,new Set(['drawer']));
+  try{
+   const part=projection.parts[0],mesh=result.scene.getMeshById(part.id)!;
+   assert.ok(mesh);
+   assert.deepEqual(mesh.position.asArray(),[part.position.x,part.position.y,part.position.z]);
+   const axis=Vector3.TransformNormal(new Vector3(1,0,0),mesh.computeWorldMatrix(true));
+   assert.ok(Math.abs(axis.x)<1e-6);
+   assert.ok(Math.abs(axis.z-1)<1e-6);
+   assert.equal(result.markerLocations.get('zone:'+doc.zones[0].id),'drawer');
+   assert.equal(result.scene.getMeshById('zone:'+doc.zones[0].id)?.isPickable,true);
+   assert.equal(mesh.isPickable,false);
+   result.scene.render();
+  }finally{result.scene.dispose();}
+  const hidden=createBabylonRoomScene(engine,projection,new Set());
+  try{
+   assert.equal(hidden.markerLocations.size,0);
+   assert.equal(hidden.scene.getMeshById('zone:'+doc.zones[0].id)?.isPickable,false);
+  }finally{hidden.scene.dispose();}
+  assert.throws(()=>createBabylonRoomScene(engine,{...projection,overBudget:true},new Set()),/budget/);
+ }finally{engine.dispose();}
 });
