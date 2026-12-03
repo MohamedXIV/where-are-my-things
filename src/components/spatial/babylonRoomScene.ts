@@ -16,7 +16,7 @@ export function createBabylonRoomScene(engine:AbstractEngine,projection:SpatialR
  return createBabylonSpatialScene(engine,{...projection,focus:{kind:'room',roomId:r.id},rooms:[r],bounds:{minX:r.origin.x,maxX:r.origin.x+r.dimensions.width,minY:0,maxY:r.dimensions.height,minZ:r.origin.z,maxZ:r.origin.z+r.dimensions.depth}},allowed,canvas);
 }
 
-export function createBabylonSpatialScene(engine:AbstractEngine,projection:SpatialViewProjection,allowed:ReadonlySet<string>,canvas?:HTMLCanvasElement){
+export function createBabylonSpatialScene(engine:AbstractEngine,projection:SpatialViewProjection,allowed:ReadonlySet<string>,canvas?:HTMLCanvasElement,highlightZoneId?:string|null){
  if(projection.overBudget)throw new Error('Room exceeds 3D render budget');
  const scene=new Scene(engine);
  try{
@@ -62,10 +62,11 @@ export function createBabylonSpatialScene(engine:AbstractEngine,projection:Spati
   const markerLocations=new Map<string,string>();
   for(const zone of zones){
    const linked=zone.locationId!==null&&allowed.has(zone.locationId);
-   const marker=CreateSphere('zone:'+zone.id,{diameter:STYLE.markerDiameter,segments:STYLE.markerSegments},scene);
+   const highlighted=linked&&zone.id===highlightZoneId;
+   const marker=CreateSphere('zone:'+zone.id,{diameter:STYLE.markerDiameter*(highlighted?1.7:1),segments:STYLE.markerSegments},scene);
    marker.position.set(zone.position.x,zone.position.y,zone.position.z);
-   marker.material=material(linked?'#167B76':'#969B96',true);
-   marker.renderingGroupId=1;marker.isPickable=linked;
+   marker.material=material(linked?(highlighted?'#D78B17':'#167B76'):'#969B96',true);
+   marker.renderingGroupId=highlighted?2:1;marker.isPickable=linked;
    if(linked&&zone.locationId)markerLocations.set(marker.id,zone.locationId);
   }
   return {scene,camera,markerLocations,roomMeshes,furnitureMeshes};
