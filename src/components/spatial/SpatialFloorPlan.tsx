@@ -1,8 +1,7 @@
 import type { SpatialDocument, GroundPoint } from '../../domain/spatialDocument';
 import { APARTMENT_FOCUS, spatialFocusSlice, resolveSpatialFocus, type SpatialFocus } from '../../domain/spatialFocus';
-import { resolveZoneLocation } from '../../domain/spatialDocument';
 import { furnitureParts, FURNITURE_COLORS } from '../../domain/furnitureCatalog';
-import { roomFootprint, furnitureFootprint, zoneWorldPosition, furnitureWorldPosition, rotateGround } from '../../domain/spatialGeometry';
+import { roomFootprint, furnitureFootprint, zoneWorldPosition, spatialGeometryIndex, furnitureWorldPosition, rotateGround } from '../../domain/spatialGeometry';
 
 const PLAN_STYLE = { margin: 0.35, minExtent: 1, zoneRadius: 0.13, roomStroke: 0.035, furnitureStroke: 0.025 } as const;
 const points = (vertices: GroundPoint[]) => vertices.map(p=>p.x+','+p.z).join(' ');
@@ -26,7 +25,8 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
   const title = language==='ar' ? 'المخطط ثنائي الأبعاد' : '2D floor plan';
   if (doc.spaceId!==spaceId || !doc.rooms.length) return <p className="p-4 text-sm text-ink-muted">{empty}</p>;
   const name = (row: {name:string;nameAr?:string}) => language==='ar' ? row.nameAr || row.name : row.name;
-  const rooms = new Map(doc.rooms.map(room=>[room.id,room]));
+  const index=spatialGeometryIndex(doc);
+  const rooms=index.rooms;
   const footprints = (focus.kind==='object'?[]:doc.rooms).map(room=>({room,vertices:roomFootprint(room)}));
   const furniture = doc.furniture.flatMap(item=>{
     const room=rooms.get(item.roomId);
@@ -43,8 +43,8 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
     return [{item,vertices:furnitureFootprint(room,item),parts}];
   });
   const zones = doc.zones.flatMap(zone=>{
-    const position=zoneWorldPosition(doc,zone);
-    return position?[{zone,position,locationId:resolveZoneLocation(doc,zone.id,spaceId,allowedLocations)}]:[];
+    const position=zoneWorldPosition(doc,zone,index);
+    return position?[{zone,position,locationId:zone.locationId&&allowedLocations.has(zone.locationId)?zone.locationId:null}]:[];
   }).sort((a,b)=>Number(a.zone.id===highlightZoneId)-Number(b.zone.id===highlightZoneId));
   const vertices=[...footprints.flatMap(r=>r.vertices),...furniture.flatMap(f=>f.vertices),...zones.map(z=>z.position)];
   const xs=vertices.map(v=>v.x), zs=vertices.map(v=>v.z);
