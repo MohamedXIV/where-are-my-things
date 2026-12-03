@@ -3,7 +3,7 @@ import { FURNITURE_CATALOG, furnitureTemplate } from '../../domain/furnitureCata
 import { addTemplateFurniture, updateTemplateFurniture } from '../../domain/furnitureEdits';
 import { applySpatialEdit, type SpatialEdit } from '../../domain/spatialEdits';
 import { SPATIAL_LIMITS, type SpatialDocument, type SpatialFurniture, type SpatialRoom, type SpatialZone } from '../../domain/spatialDocument';
-import type { ContainmentNode } from '../../domain/types';
+import type { SearchNode } from '../../domain/search';
 import { generateUuid } from '../../db/dexie';
 import { formatBreadcrumb } from '../../domain/containment';
 import { SpatialFurnitureEditor } from './SpatialFurnitureEditor';
@@ -27,7 +27,7 @@ function NumericField({name,label,value,min,max}:{name:string;label:string;value
 
 interface Props{
  document:SpatialDocument;
- nodes:readonly ContainmentNode[];
+ nodes:readonly SearchNode[];
  language:Language;
  save:(next:SpatialDocument, expectedRevision:number)=>Promise<void>;
 }
