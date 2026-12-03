@@ -1,4 +1,4 @@
-import { locationInventoryRows, openLocationPanel } from '../locationInventory';
+import { locationInventoryRows, openLocationPanel, preparePanelTransfer } from '../locationInventory';
 import {assertEnqueueBatch,pendingPhotoBytes,MAX_PENDING_COMMANDS,MAX_PENDING_PHOTO_BYTES} from '../photoQueuePolicy';
 import {itemDetailsDraft,prepareItemDetails,localDetailsPatch,historySchema} from '../itemDetails';
 import {cloudDetailId} from '../workspaceNavigation';
@@ -561,4 +561,36 @@ test('location panels reject missing nodes and duplicate opens', () => {
   assert.deepEqual(openLocationPanel(open, 'drawer', model.nodesMap), ['drawer']);
   assert.deepEqual(openLocationPanel(open, 'bag', model.nodesMap), ['drawer', 'bag']);
   assert.deepEqual(open, ['drawer']);
+});
+
+test('panel transfer preserves exact scope, source allocation and opened version', () => {
+  const snapshot=projectInventory(emptyCloud,cloudPrefix);
+  const model=cloudInventoryReadModel('actor','s',snapshot);
+  const row=locationInventoryRows(model,'drawer')[0];
+  const draft={scope:model.scope,itemId:row.item.id,version:row.item.version,allocationId:row.allocation.id,sourceNodeId:'drawer',destinationNodeId:'bag',quantity:4};
+  const policy={blockedNodeIds:new Set<string>(),blockedItemIds:new Set<string>()};
+  const request=preparePanelTransfer(model,draft,policy);
+  assert.equal(request.fromNodeId,'drawer'); assert.equal(request.toNodeId,'bag'); assert.equal(request.quantity,4);
+  assert.throws(()=>preparePanelTransfer(model,{...draft,scope:'foreign'},policy),/Workspace/);
+  assert.throws(()=>preparePanelTransfer(model,{...draft,version:0},policy),/changed/);
+  assert.throws(()=>preparePanelTransfer(model,{...draft,allocationId:'missing'},policy),/changed/);
+  assert.throws(()=>preparePanelTransfer(model,{...draft,quantity:11},policy),/quantity/);
+  assert.throws(()=>preparePanelTransfer(model,{...draft,destinationNodeId:'drawer'},policy),/destination/);
+  assert.throws(()=>preparePanelTransfer(model,{...draft,destinationNodeId:'foreign'},policy),/destination/);
+  const projected=cloudInventoryReadModel('actor','s',projectInventory(snapshot,[inventoryCommand('s','panel-transfer',toCloudMove(request))]));
+  assert.equal(locationInventoryRows(projected,'drawer')[0].allocation.quantity,6);
+  assert.equal(locationInventoryRows(projected,'bag')[0].allocation.quantity,4);
+  assert.throws(()=>preparePanelTransfer(projected,draft,policy),/changed/);
+});
+
+test('panel transfer rejects trip source, trip destination, packed items and containers',()=>{
+  const snapshot=projectInventory(emptyCloud,cloudPrefix);
+  const model=cloudInventoryReadModel('actor','s',snapshot);
+  const row=locationInventoryRows(model,'drawer')[0];
+  const draft={scope:model.scope,itemId:row.item.id,version:row.item.version,allocationId:row.allocation.id,sourceNodeId:'drawer',destinationNodeId:'bag',quantity:1};
+  const policy={blockedNodeIds:new Set<string>(),blockedItemIds:new Set<string>()};
+  for(const id of ['drawer','bag'])assert.throws(()=>preparePanelTransfer(model,draft,{...policy,blockedNodeIds:new Set([id])}),/packing/);
+  assert.throws(()=>preparePanelTransfer(model,draft,{...policy,blockedItemIds:new Set([row.item.id])}),/packing/);
+  const container=cloudInventoryReadModel('actor','s',{...snapshot,items:snapshot.items.map(i=>({...i,isContainer:true}))});
+  assert.throws(()=>preparePanelTransfer(container,draft,policy),/container/);
 });
