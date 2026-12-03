@@ -29,7 +29,7 @@ jobs:
 
   browser-smoke:
     name: Chromium local workspace smoke
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       VITE_SUPABASE_URL: ''
