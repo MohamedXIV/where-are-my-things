@@ -1,0 +1,53 @@
+import type { SpatialDocument, GroundPoint } from '../../domain/spatialDocument';
+import { resolveZoneLocation } from '../../domain/spatialDocument';
+import { roomFootprint, furnitureFootprint, zoneWorldPosition } from '../../domain/spatialGeometry';
+
+const PLAN_STYLE = { margin: 0.35, minExtent: 1, zoneRadius: 0.13, roomStroke: 0.035, furnitureStroke: 0.025 } as const;
+const points = (vertices: GroundPoint[]) => vertices.map(p=>p.x+','+p.z).join(' ');
+
+interface Props {
+  document: SpatialDocument;
+  spaceId: string;
+  allowedLocations: ReadonlySet<string>;
+  openLocation: (id: string) => void;
+  language: 'en' | 'ar';
+}
+
+/** Initial renderer, not an editor: consumes a validated document; no Babylon dependency. */
+export function SpatialFloorPlan({document: doc, spaceId, allowedLocations, openLocation, language}: Props) {
+  const empty = language==='ar' ? 'لا توجد غرف في المخطط.' : 'No rooms in this floor plan.';
+  const title = language==='ar' ? 'المخطط ثنائي الأبعاد' : '2D floor plan';
+  if (doc.spaceId!==spaceId || !doc.rooms.length) return <p className="p-4 text-sm text-ink-muted">{empty}</p>;
+  const name = (row: {name:string;nameAr?:string}) => language==='ar' ? row.nameAr || row.name : row.name;
+  const rooms = new Map(doc.rooms.map(room=>[room.id,room]));
+  const footprints = doc.rooms.map(room=>({room,vertices:roomFootprint(room)}));
+  const furniture = doc.furniture.flatMap(item=>{
+    const room=rooms.get(item.roomId);
+    return room?[{item,vertices:furnitureFootprint(room,item)}]:[];
+  });
+  const zones = doc.zones.flatMap(zone=>{
+    const position=zoneWorldPosition(doc,zone);
+    return position?[{zone,position,locationId:resolveZoneLocation(doc,zone.id,spaceId,allowedLocations)}]:[];
+  });
+  const vertices=[...footprints.flatMap(r=>r.vertices),...furniture.flatMap(f=>f.vertices),...zones.map(z=>z.position)];
+  const xs=vertices.map(v=>v.x), zs=vertices.map(v=>v.z);
+  const x=Math.min(...xs)-PLAN_STYLE.margin,z=Math.min(...zs)-PLAN_STYLE.margin;
+  const width=Math.max(PLAN_STYLE.minExtent,Math.max(...xs)-x+PLAN_STYLE.margin);
+  const height=Math.max(PLAN_STYLE.minExtent,Math.max(...zs)-z+PLAN_STYLE.margin);
+  return <div className="h-full min-h-48 rounded-xl bg-canvas text-ink flex flex-col">
+    <h3 className="px-3 pt-2 font-semibold text-sm">{title}</h3>
+    <svg viewBox={[x,z,width,height].join(' ')} className="w-full flex-1 min-h-0" aria-label={title}>
+      {footprints.map(({room,vertices})=><polygon key={room.id} points={points(vertices)} fill="#ece4d6" stroke="#756a5e" strokeWidth={PLAN_STYLE.roomStroke}><title>{name(room)}</title></polygon>)}
+      {furniture.map(({item,vertices})=><polygon key={item.id} points={points(vertices)} fill="#c99d76" stroke="#826044" strokeWidth={PLAN_STYLE.furnitureStroke}><title>{name(item)}</title></polygon>)}
+      {zones.map(({zone,position,locationId})=><g key={zone.id}>
+        <circle cx={position.x} cy={position.z} r={PLAN_STYLE.zoneRadius} fill={locationId?'#167b76':'#a4a4a4'} stroke="white" strokeWidth={PLAN_STYLE.furnitureStroke}
+          role={locationId?'button':undefined} tabIndex={locationId?0:undefined} aria-label={name(zone)}
+          className={locationId?'cursor-pointer focus-visible:stroke-black':''}
+          onClick={()=>{if(locationId)openLocation(locationId);}}
+          onKeyDown={e=>{if(locationId&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openLocation(locationId);}}}>
+          <title>{name(zone)}</title>
+        </circle>
+      </g>)}
+    </svg>
+  </div>;
+}
