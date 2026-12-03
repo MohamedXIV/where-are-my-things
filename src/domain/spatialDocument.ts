@@ -100,7 +100,7 @@ export function assertSpatialBindings(doc: SpatialDocument, spaceId: string, all
 export function editFurnitureTransform(doc: SpatialDocument, expectedRevision: number, furnitureId: string, transform: Pick<SpatialFurniture,'position'|'yawDegrees'|'dimensions'>): SpatialDocument {
   if (doc.revision !== expectedRevision) throw new Error('Spatial revision conflict');
   if (!doc.furniture.some(item => item.id === furnitureId)) throw new Error('Furniture unavailable');
-  return spatialDocumentSchema.parse({ ...doc, revision:doc.revision+1, furniture:doc.furniture.map(item => item.id === furnitureId ? {...item,...transform} : item) });
+  return spatialDocumentSchema.parse({ ...doc, revision:doc.revision+1, furniture:doc.furniture.map(item => item.id === furnitureId ? {...item,position:transform.position,yawDegrees:transform.yawDegrees,dimensions:transform.dimensions} : item) });
 }
 
 /** Bound zones require explicit repair/unbinding before visual removal. Never touch inventory rows. */
