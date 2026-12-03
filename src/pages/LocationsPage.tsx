@@ -300,7 +300,7 @@ export function LocationsPage() {
         </div>
       )}
 
-      {panelModel && <LocalSpatialInventory key={panelModel.scope} model={panelModel} transfer={{policy:panelPolicy,disabled:panelDisabled,write:writePanelMove}} />} />}
+      {panelModel && <LocalSpatialInventory key={panelModel.scope} model={panelModel} transfer={{policy:panelPolicy,disabled:panelDisabled,write:writePanelMove}} />}
 
       {tripGate?.scope===activeSpaceId && tripGate.hasTrips && <p className="text-xs text-ink-muted">{language==='ar'?'النقل بين النوافذ متوقف مؤقتًا في المساحات التي تحتوي على رحلات؛ استخدم واجهة التعبئة الحالية.':'Panel transfers are temporarily disabled in workspaces with trips; use the existing packing workflow.'}</p>}
 
