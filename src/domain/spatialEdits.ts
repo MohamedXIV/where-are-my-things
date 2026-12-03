@@ -31,7 +31,8 @@ export function validateSpatialSave(spaceId:string, current:SpatialDocument|null
     const previous=parseSpatialDocument(current,spaceId);
     if(previous.id!==next.id||previous.revision!==expectedRevision||next.revision!==previous.revision+1)throw new Error('Spatial revision conflict');
     // A binding must not disappear by omitting a row in a replacement document.
-    for(const zone of previous.zones)if(zone.locationId!==null&&!next.zones.some(z=>z.id===zone.id))throw new Error('Bound zone removal requires explicit unbinding');
+    const nextZoneIds=new Set(next.zones.map(z=>z.id));
+    for(const zone of previous.zones)if(zone.locationId!==null&&!nextZoneIds.has(zone.id))throw new Error('Bound zone removal requires explicit unbinding');
   }
   // Preserve previously stale references for inspection; never admit new unavailable references.
   const unchanged=new Set(current?.zones.filter(z=>z.locationId!==null).map(z=>JSON.stringify([z.id,z.locationId]))??[]);
