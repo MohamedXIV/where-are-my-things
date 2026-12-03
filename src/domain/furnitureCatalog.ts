@@ -76,3 +76,14 @@ export function furnitureParts(item:SpatialFurniture) {
 }
 
 export const FURNITURE_COLORS:Record<ColorRole,string>={wood:'#c99d76',fabric:'#9eafa0',accent:'#a87856',metal:'#7e8b8e'};
+
+/** Preserve slot IDs, labels and inventory references; only recompute generated geometry. */
+export function rescaleFurnitureZones(zones:SpatialZone[], item:SpatialFurniture):SpatialZone[] {
+ const template=furnitureTemplate(item.templateId);
+ if(!template)return zones;
+ return zones.map(zone=>{
+  if(zone.anchor.kind!=='furniture'||zone.anchor.furnitureId!==item.id||!zone.templateSlot)return zone;
+  const slot=template.slots.find(s=>s.key===zone.templateSlot);
+  return slot?{...zone,position:scaleFurniturePoint(slot.position,item.dimensions)}:zone;
+ });
+}
