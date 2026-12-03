@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { LocationInventoryPanels } from '../components/inventory/LocationInventoryPanels';
+import { LocalSpatialInventory } from '../components/spatial/LocalSpatialInventory';
 import { localMoveWriter } from '../services/localInventoryWriter';
 import type { MoveRequest } from '../domain/inventoryWrites';
 import { useLocalInventoryReadModel } from '../hooks/useLocalInventoryReadModel';
@@ -300,7 +300,7 @@ export function LocationsPage() {
         </div>
       )}
 
-      {panelModel && <LocationInventoryPanels key={panelModel.scope} model={panelModel} transfer={{policy:panelPolicy,disabled:panelDisabled,write:writePanelMove}} renderPhoto={(item, name) => <PhotoSurface key={item.photos[0]?.thumbUrl || item.photos[0]?.dataUrl || 'empty'} src={item.photos[0]?.thumbUrl || item.photos[0]?.dataUrl} alt={name} category={item.category} className="w-full h-full rounded-lg" />} />}
+      {panelModel && <LocalSpatialInventory key={panelModel.scope} model={panelModel} transfer={{policy:panelPolicy,disabled:panelDisabled,write:writePanelMove}} />}
 
       {tripGate?.scope===activeSpaceId && tripGate.hasTrips && <p className="text-xs text-ink-muted">{language==='ar'?'النقل بين النوافذ متوقف مؤقتًا في المساحات التي تحتوي على رحلات؛ استخدم واجهة التعبئة الحالية.':'Panel transfers are temporarily disabled in workspaces with trips; use the existing packing workflow.'}</p>}
 

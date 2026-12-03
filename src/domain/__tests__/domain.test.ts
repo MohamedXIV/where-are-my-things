@@ -1,3 +1,4 @@
+import { applySpatialEdit, newSpatialDocument, validateSpatialSave } from '../spatialEdits';
 import { parseSpatialDocument, assertSpatialBindings, resolveZoneLocation, editFurnitureTransform, removeVisualFurniture, type SpatialDocument } from '../spatialDocument';
 import { roomFootprint, furnitureFootprint, furnitureWorldPosition, zoneWorldPosition } from '../spatialGeometry';
 import { fitWindow, openInventoryWindow, focusInventoryWindow, patchInventoryWindow, windowPaintOrder } from '../inventoryWindows';
@@ -671,4 +672,57 @@ test('visual edits preserve zone identity and inventory binding; bound removal f
  const removed=removeVisualFurniture(unbound,1,'desk');
  assert.equal(removed.furniture.length,0);assert.equal(removed.zones.length,0);
  assert.equal(doc.furniture.length,1);assert.equal(doc.zones[0].locationId,'drawer');
+});
+
+test('spatial save requires scoped document identity and atomic next revision',()=>{
+ const empty=newSpatialDocument('s','layout','Home');
+ const allowed=new Set(['drawer']);
+ assert.deepEqual(validateSpatialSave('s',null,empty,null,allowed),empty);
+ assert.throws(()=>validateSpatialSave('s',null,empty,1,allowed),/revision/);
+ const room=spatialFixture().rooms[0];
+ const next=applySpatialEdit(empty,1,{kind:'room',room});
+ assert.equal(next.revision,2);
+ assert.equal(next.rooms[0].id,room.id);
+ assert.deepEqual(validateSpatialSave('s',empty,next,1,allowed),next);
+ assert.throws(()=>validateSpatialSave('s',next,next,1,allowed),/revision/);
+ assert.throws(()=>validateSpatialSave('s',empty,{...next,id:'different'},1,allowed),/revision/);
+ assert.throws(()=>validateSpatialSave('other',empty,next,1,allowed),/workspace/);
+ assert.throws(()=>applySpatialEdit(next,1,{kind:'room',room}),/revision/);
+ const resized=applySpatialEdit(next,2,{kind:'room',room:{...room,dimensions:{...room.dimensions,width:6}}});
+ assert.equal(resized.rooms.length,1);
+ assert.equal(resized.rooms[0].dimensions.width,6);
+});
+
+test('spatial save rejects new foreign bindings but retains stale bindings for repair',()=>{
+ const doc=spatialFixture(),allowed=new Set(['drawer']);
+ const moved=applySpatialEdit(doc,1,{kind:'room',room:{...doc.rooms[0],origin:{x:10,z:2}}});
+ assert.doesNotThrow(()=>validateSpatialSave('s',doc,moved,1,new Set()));
+ assert.throws(()=>validateSpatialSave('s',doc,{...moved,zones:[]},1,allowed),/unbinding/);
+ const foreign=applySpatialEdit(doc,1,{kind:'zone',zone:{...doc.zones[0],locationId:'foreign'}});
+ assert.throws(()=>validateSpatialSave('s',doc,foreign,1,allowed),/binding/);
+ const repaired=applySpatialEdit(doc,1,{kind:'zone',zone:{...doc.zones[0],locationId:null}});
+ assert.doesNotThrow(()=>validateSpatialSave('s',doc,repaired,1,new Set()));
+ assert.equal(repaired.zones[0].locationId,null);
+ assert.equal(doc.zones[0].locationId,'drawer');
+});
+
+test('v3 backup round-trips spatial documents and remaps stable anchors and inventory bindings',()=>{
+ const original=spatialFixture();
+ const source=readBackupArchive(archive({...backupFixture(),formatVersion:3,spatialDocuments:[original]}));
+ assert.deepEqual(source.spatialDocuments,[original]);
+ let i=0;
+ const restored=validateManifest(copyBackup(source,()=>`spatial-copy-${++i}`,'Me'));
+ const doc=restored.spatialDocuments![0];
+ assert.notEqual(doc.id,original.id);
+ assert.equal(doc.spaceId,restored.space.id);
+ assert.equal(doc.revision,1);
+ assert.notEqual(doc.rooms[0].id,original.rooms[0].id);
+ assert.equal(doc.furniture[0].roomId,doc.rooms[0].id);
+ assert.deepEqual(doc.zones[0].anchor,{kind:'furniture',furnitureId:doc.furniture[0].id});
+ assert.equal(doc.zones[0].locationId,restored.nodes[0].id);
+ assert.deepEqual(zoneWorldPosition(doc,doc.zones[0]),zoneWorldPosition(original,original.zones[0]));
+ assert.throws(()=>validateManifest({...backupFixture(),formatVersion:3}),/Missing spatial/);
+ assert.throws(()=>validateManifest({...backupFixture(),formatVersion:2,spatialDocuments:[original]}),/Unsupported spatial/);
+ assert.throws(()=>validateManifest({...backupFixture(),formatVersion:3,spatialDocuments:[{...original,spaceId:'foreign'}]}),/Cross-space/);
+ assert.throws(()=>validateManifest({...backupFixture(),formatVersion:3,spatialDocuments:[{...original,zones:[{...original.zones[0],locationId:'foreign'}]}]}),/Missing location/);
 });

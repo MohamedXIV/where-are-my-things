@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {spatialDocumentSchema, type SpatialDocument} from './spatialDocument';
 import {strFromU8,unzipSync} from 'fflate';
 import type {Space,Belonging,ContainmentNode,MovementEvent,Trip,PackingTemplate} from './types';
 
@@ -27,18 +28,21 @@ const movementSchema=row.extend({belongingId:id,nodeId:id.optional(),fromNodeId:
 const entry=z.object({id,belongingId:id.optional(),customName:text.optional(),quantity:count,state:z.enum(['planned','packed','unpacked','skipped']),needsPurchase:z.boolean().optional(),tripBagId:id.nullable().optional(),previousNodeId:id.nullable().optional(),note:text.optional()});
 const tripSchema=dated.extend({name:text,nameAr:text.optional(),destination:text,destinationAr:text.optional(),departureDate:timestamp,returnDate:timestamp.optional(),travelers:z.array(text).max(100),notes:text.optional(),status:z.enum(['upcoming','active','returned']),bags:z.array(z.object({id,containerNodeId:id,label:text})).max(1000),entries:z.array(entry).max(10000)});
 const templateSchema=row.extend({name:text,createdAt:timestamp,items:z.array(z.object({belongingId:id.optional(),customName:text.optional(),quantity:count,needsPurchase:z.boolean().optional()})).max(10000)});
-const schema=z.object({formatVersion:z.union([z.literal(1),z.literal(2)]),exportedAt:timestamp,space:spaceSchema,nodes:z.array(nodeSchema).max(10000),belongings:z.array(itemSchema).max(10000),movements:z.array(movementSchema).max(50000),trips:z.array(tripSchema).max(1000),packingTemplates:z.array(templateSchema).max(1000)});
-export interface SpaceBackupManifest {formatVersion:1|2;exportedAt:string;space:Space;nodes:ContainmentNode[];belongings:Belonging[];movements:MovementEvent[];trips:Trip[];packingTemplates:PackingTemplate[]}
+const schema=z.object({formatVersion:z.union([z.literal(1),z.literal(2),z.literal(3)]),exportedAt:timestamp,space:spaceSchema,nodes:z.array(nodeSchema).max(10000),belongings:z.array(itemSchema).max(10000),movements:z.array(movementSchema).max(50000),trips:z.array(tripSchema).max(1000),packingTemplates:z.array(templateSchema).max(1000),spatialDocuments:z.array(spatialDocumentSchema).max(1).optional()});
+export interface SpaceBackupManifest {formatVersion:1|2|3;exportedAt:string;space:Space;nodes:ContainmentNode[];belongings:Belonging[];movements:MovementEvent[];trips:Trip[];packingTemplates:PackingTemplate[];spatialDocuments?:SpatialDocument[]}
 
 function fail(message:string):never{throw new Error(message);}
 function ids(rows:{id:string}[]){const result=new Set(rows.map(r=>r.id));if(result.size!==rows.length)fail('Duplicate record identifiers');return result;}
 export function validateManifest(input:unknown):SpaceBackupManifest{
  const m=schema.parse(input);
+ if(m.formatVersion===3&&!m.spatialDocuments)fail('Missing spatial documents');
+ if(m.formatVersion!==3&&m.spatialDocuments!==undefined)fail('Unsupported spatial backup version');
  const ns=ids(m.nodes),bs=ids(m.belongings);ids(m.movements);ids(m.trips);ids(m.packingTemplates);ids(m.space.members);ids(m.space.invitations);
  for(const row of [...m.nodes,...m.belongings,...m.movements,...m.trips,...m.packingTemplates,...m.space.invitations])if(row.spaceId!==m.space.id)fail('Cross-space record');
  const nodes=new Map(m.nodes.map(n=>[n.id,n]));
  const node=(v:string|null|undefined)=>{if(v!=null&&!ns.has(v))fail('Missing location reference');};
  const item=(v:string|undefined)=>{if(v!==undefined&&!bs.has(v))fail('Missing belonging reference');};
+ for(const doc of m.spatialDocuments??[]){if(doc.spaceId!==m.space.id)fail('Cross-space spatial document');for(const zone of doc.zones)node(zone.locationId);}
  const containers=new Set<string>();
  // Linear graph validation rather than repeated unbounded ancestor scans.
  const done=new Set<string>();
@@ -108,7 +112,16 @@ export function copyBackup(m:SpaceBackupManifest,newId:()=>string,ownerName:stri
  const node=(v:string|null|undefined)=>v==null?v:nodeIds.get(v)!;
  const item=(v:string|undefined)=>v===undefined?undefined:itemIds.get(v)!;
  const space:Space={...m.space,id:spaceId,name:m.space.name+' (restored)',nameAr:m.space.nameAr+' (مستعادة)',isPersonal:true,members:[{id:newId(),userId:'user-local',displayName:ownerName||'Me',email:'',role:'owner',joinedAt:now}],invitations:[],version:1,createdAt:now,updatedAt:now};
- return {...m,space,nodes:m.nodes.map(n=>({...n,id:nodeIds.get(n.id)!,spaceId,parentId:node(n.parentId)??null})),belongings:m.belongings.map(b=>({...b,id:itemIds.get(b.id)!,spaceId,containerNodeId:node(b.containerNodeId)??undefined,photos:b.photos.map(p=>({...p,id:newId()})),allocations:b.allocations.map(a=>({...a,id:newId(),nodeId:node(a.nodeId)??null}))})),movements:m.movements.map(e=>({...e,id:newId(),spaceId,belongingId:item(e.belongingId)!,nodeId:node(e.nodeId)??undefined,fromNodeId:node(e.fromNodeId)??null,toNodeId:node(e.toNodeId)??null,operationId:newId()})),trips:m.trips.map(t=>{
+ const spatialDocuments=m.spatialDocuments?.map(doc=>{
+  const roomIds=new Map(doc.rooms.map(r=>[r.id,newId()]));
+  const furnitureIds=new Map(doc.furniture.map(f=>[f.id,newId()]));
+  return {...doc,id:newId(),spaceId,revision:1,
+   rooms:doc.rooms.map(r=>({...r,id:roomIds.get(r.id)!})),
+   furniture:doc.furniture.map(f=>({...f,id:furnitureIds.get(f.id)!,roomId:roomIds.get(f.roomId)!})),
+   zones:doc.zones.map(z=>({...z,id:newId(),locationId:node(z.locationId)??null,anchor:z.anchor.kind==='room'?{kind:'room' as const,roomId:roomIds.get(z.anchor.roomId)!}:{kind:'furniture' as const,furnitureId:furnitureIds.get(z.anchor.furnitureId)!}}))
+  };
+ });
+ return {...m,spatialDocuments,space,nodes:m.nodes.map(n=>({...n,id:nodeIds.get(n.id)!,spaceId,parentId:node(n.parentId)??null})),belongings:m.belongings.map(b=>({...b,id:itemIds.get(b.id)!,spaceId,containerNodeId:node(b.containerNodeId)??undefined,photos:b.photos.map(p=>({...p,id:newId()})),allocations:b.allocations.map(a=>({...a,id:newId(),nodeId:node(a.nodeId)??null}))})),movements:m.movements.map(e=>({...e,id:newId(),spaceId,belongingId:item(e.belongingId)!,nodeId:node(e.nodeId)??undefined,fromNodeId:node(e.fromNodeId)??null,toNodeId:node(e.toNodeId)??null,operationId:newId()})),trips:m.trips.map(t=>{
   const bags=new Map(t.bags.map(b=>[b.id,newId()]));
   return {...t,id:newId(),spaceId,bags:t.bags.map(b=>({...b,id:bags.get(b.id)!,containerNodeId:node(b.containerNodeId)!})),entries:t.entries.map(e=>({...e,id:newId(),belongingId:item(e.belongingId),previousNodeId:node(e.previousNodeId),tripBagId:e.tripBagId==null?e.tripBagId:bags.get(e.tripBagId)!}))};
  }),packingTemplates:m.packingTemplates.map(t=>({...t,id:newId(),spaceId,items:t.items.map(e=>({...e,belongingId:item(e.belongingId)}))}))};

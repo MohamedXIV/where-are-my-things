@@ -5,14 +5,14 @@ import {copyBackup,imageBytes,imageDataUrl,MAX_ARCHIVE_BYTES,readBackupArchive,v
 export type {SpaceBackupManifest} from '../domain/backupManifest';
 
 export async function exportSpaceToZip(spaceId:string):Promise<Blob>{
- const source=await db.transaction('r',[db.spaces,db.nodes,db.belongings,db.movements,db.trips,db.packingTemplates],async()=>{
+ const source=await db.transaction('r',[db.spaces,db.nodes,db.belongings,db.movements,db.trips,db.packingTemplates,db.spatialDocuments],async()=>{
   const space=await db.spaces.get(spaceId);if(!space)throw new Error('Space not found');
-  const [nodes,belongings,movements,trips,packingTemplates]=await Promise.all([
+  const [nodes,belongings,movements,trips,packingTemplates,spatialDocuments]=await Promise.all([
    db.nodes.where('spaceId').equals(spaceId).toArray(),db.belongings.where('spaceId').equals(spaceId).toArray(),
    db.movements.where('spaceId').equals(spaceId).toArray(),db.trips.where('spaceId').equals(spaceId).toArray(),
-   db.packingTemplates.where('spaceId').equals(spaceId).toArray(),
+   db.packingTemplates.where('spaceId').equals(spaceId).toArray(),db.spatialDocuments.where('spaceId').equals(spaceId).toArray(),
   ]);
-  return validateManifest({formatVersion:2,exportedAt:new Date().toISOString(),space:{...space,invitations:[]},nodes,belongings,movements,trips,packingTemplates});
+  return validateManifest({formatVersion:3,exportedAt:new Date().toISOString(),space:{...space,invitations:[]},nodes,belongings,movements,trips,packingTemplates,spatialDocuments});
  });
  const files:Record<string,Uint8Array>={};const seen=new Map<string,string>();let n=0,total=0;
  async function extract(value:string):Promise<string>{
@@ -41,13 +41,14 @@ export async function importSpaceFromZip(file:File,ownerName='Me'){
  if(file.size>MAX_ARCHIVE_BYTES)throw new Error('Archive exceeds 50 MiB');
  const parsed=readBackupArchive(new Uint8Array(await file.arrayBuffer()),demoAssets);
  const restored=validateManifest(copyBackup(parsed,generateUuid,ownerName));
- await db.transaction('rw',[db.spaces,db.nodes,db.belongings,db.movements,db.trips,db.packingTemplates],async()=>{
+ await db.transaction('rw',[db.spaces,db.nodes,db.belongings,db.movements,db.trips,db.packingTemplates,db.spatialDocuments],async()=>{
   await db.spaces.add(restored.space);
   await db.nodes.bulkAdd(restored.nodes);
   await db.belongings.bulkAdd(restored.belongings);
   await db.movements.bulkAdd(restored.movements);
   await db.trips.bulkAdd(restored.trips);
   await db.packingTemplates.bulkAdd(restored.packingTemplates);
+  await db.spatialDocuments.bulkAdd(restored.spatialDocuments??[]);
  });
  return restored.space;
 }
