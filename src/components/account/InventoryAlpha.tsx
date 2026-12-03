@@ -116,9 +116,23 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  function location(id:string|null){return formatBreadcrumb(id,nodesMap,language)||t.unknown;}
  const item=snap?.items.find(i=>i.id===moveId);
  const moveDestinations=useMemo(()=>snap?.nodes.filter(n=>!snap.trips?.some(trip=>trip.bags.some(b=>b.nodeId===n.id)))??[],[snap]);
+ const panelPolicy=useMemo(()=>({
+  blockedNodeIds:new Set(snap?.trips?.flatMap(trip=>trip.bags.map(b=>b.nodeId))??[]),
+  blockedItemIds:new Set(snap?.trips?.flatMap(trip=>trip.entries.filter(e=>e.state==='packed'&&e.itemId).map(e=>e.itemId!))??[]),
+ }),[snap]);
  const canMove=!!item&&!item.isContainer&&!snap?.trips?.some(trip=>trip.entries.some(e=>e.itemId===item.id&&e.state==='packed'));
  async function writeMove(request:MoveRequest){
-  if(!active.current||!canWrite||blocked||travelPending||!confirmed||error==='denied'||lock.current||!canMove||item?.id!==request.itemId||item.version!==request.version)throw new Error('Move unavailable; refresh first');
+  if(!canMove||item?.id!==request.itemId)throw new Error('Move unavailable; refresh first');
+  await enqueueCheckedMove(request);
+ }
+ async function writePanelMove(request:MoveRequest){
+  if(!snap?.trips||request.fromState!=='stored'||request.toState!=='stored'||!request.fromNodeId||!request.toNodeId||request.fromNodeId===request.toNodeId)throw new Error('Panel transfer unavailable');
+  await enqueueCheckedMove(request);
+ }
+ async function enqueueCheckedMove(request:MoveRequest){
+  const current=snap?.items.find(i=>i.id===request.itemId);
+  if(!active.current||!canWrite||blocked||travelPending||!confirmed||error==='denied'||lock.current||!current||current.isContainer||current.version!==request.version||panelPolicy.blockedItemIds.has(current.id)||[request.fromNodeId,request.toNodeId].some(id=>id!==null&&panelPolicy.blockedNodeIds.has(id)))throw new Error('Move unavailable; refresh first');
+  if(request.toState==='stored'&&!snap?.nodes.some(n=>n.id===request.toNodeId))throw new Error('Destination unavailable');
   lock.current=true;setBusy(true);setError(null);
   try{
    await cache.enqueue(actorId,inventoryCommand(spaceId,crypto.randomUUID(),toCloudMove(request)));
@@ -169,7 +183,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
      {i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}
    </div></div>)}</div>
    </>}
-   {page==='locations'&&readModel&&error!=='denied'&&<LocationInventoryPanels key={readModel.scope} model={readModel} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>}
+   {page==='locations'&&readModel&&error!=='denied'&&<LocationInventoryPanels key={readModel.scope} model={readModel} transfer={{policy:panelPolicy,disabled:disabled||!snap.trips,write:writePanelMove}} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>}
    {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
    {page==='trips'&&<TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />}
    {page==='capture'&&canWrite&&<CloudCaptureForm nodes={moveDestinations} disabled={disabled} write={capture}/>}
