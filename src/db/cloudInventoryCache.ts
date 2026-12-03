@@ -17,6 +17,7 @@ class AccountInventoryDb extends Dexie{
  imported!:Table<Imported,string>;
  archives!:Table<ConflictArchive,string>;
  spatialDrafts!:Table<PendingSpatialEdit,string>;
+ spatialDraftArchives!:Table<PendingSpatialEdit,string>;
  constructor(actorId:string){
   super('ayn-ashyai-cloud-v1:'+encodeURIComponent(backend())+':'+encodeURIComponent(actorId));
   this.version(1).stores({snapshots:'spaceId',outbox:'spaceId'});
@@ -29,6 +30,7 @@ class AccountInventoryDb extends Dexie{
   });
   this.version(3).stores({snapshots:'spaceId',outbox:'spaceId',commands:'++sequence,&id,spaceId',imported:'id',archives:'id,spaceId'});
   this.version(4).stores({spatialDrafts:'spaceId'});
+  this.version(5).stores({spatialDraftArchives:'id,spaceId'});
  }
 }
 async function withDb<T>(actorId:string,fn:(db:AccountInventoryDb)=>Promise<T>):Promise<T>{
@@ -96,6 +98,15 @@ export const cloudSpatialDrafts={
   const row=parsePendingSpatialEdit(input,actorId,spaceId);
   if(await db.spatialDrafts.get(spaceId))throw new Error('A pending spatial edit already exists');
   await db.spatialDrafts.add(row);
+ })),
+ archives:(actorId:string,spaceId:string)=>withDb(actorId,async db=>(await db.spatialDraftArchives.where('spaceId').equals(spaceId).toArray()).map(row=>parsePendingSpatialEdit(row,actorId,spaceId))),
+ archiveConflict:(actorId:string,spaceId:string,expectedId:string,server:SpatialDocument|null)=>withDb(actorId,db=>db.transaction('rw',db.spatialDrafts,db.spatialDraftArchives,async()=>{
+  const existing=await db.spatialDrafts.get(spaceId);
+  if(!existing)throw new Error('Spatial draft changed');
+  const row=parsePendingSpatialEdit(existing,actorId,spaceId);
+  if(row.id!==expectedId||spatialReplayState(row,server)!=='conflict')throw new Error('Refresh conflict before archiving');
+  await db.spatialDraftArchives.add(row);
+  await db.spatialDrafts.delete(spaceId);
  })),
  /** Delete only the exact acknowledged pending row. A later revision or differing content is not a receipt. */
  acknowledge:(actorId:string,spaceId:string,expectedId:string,server:SpatialDocument)=>withDb(actorId,db=>db.transaction('rw',db.spatialDrafts,async()=>{
