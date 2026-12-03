@@ -1,0 +1,9 @@
+# Panel transfers — alpha slice
+
+Refs #39. The existing location panels use one shared, scope-keyed read model and the existing movement contract. Open two ordinary locations, drag the Move handle to the destination (pointer input), or click/tap Move and select an open location. Confirm an integer quantity from the exact source allocation. An overlay previews the dragged item. No inventory mutation occurs before confirmation. Scope, item version, allocation ID, distinct destination, and quantity are validated against the current model. Container rows are read-only until their dedicated movement workflow is supported.
+
+Cloud moves enqueue the existing versioned inventory command, reuse the outbox and optimistic projection, and use existing SQL guards against packing bypass. Both source and destination trip bags and packed belongings are excluded. Permission, queue, conflict and version checks are preserved; missing travel snapshot disables panel writes. A local receipt is not a server confirmation.
+
+Local moves use the existing writer inside a Dexie transaction that checks workspace, item version and trips. **Temporary safety gate:** local workspaces with any non-deleted trip remain read-only in these panels, because legacy packing reads/writes are not wholly atomic with ordinary movement. Do not remove this conservative gate until local travel transactions and concurrent mutation behavior are corrected and tested. Existing packing UI is unchanged.
+
+New domain tests exercise scope, stale version, wrong allocation, missing/same destination, invalid quantity, quantity conservation, and protected rows/locations. Browser interaction (including touch, keyboard tap alternative and real DnD), Dexie nested transaction integration, multi-tab races and authenticated cloud replay need actual verification. Floating window geometry, focus/stack, pin/minimize and workspace-wide hosting remain open. No Babylon, Gemini, new dependencies or migrations.
