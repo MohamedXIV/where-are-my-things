@@ -1,3 +1,4 @@
+import { LocationInventoryPanels } from '../inventory/LocationInventoryPanels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {Link,useLocation} from 'react-router-dom';
 import {cloudDetailId} from '../../domain/workspaceNavigation';
@@ -168,6 +169,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
      {i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}
    </div></div>)}</div>
    </>}
+   {page==='locations'&&readModel&&error!=='denied'&&<LocationInventoryPanels key={readModel.scope} model={readModel} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>}
    {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
    {page==='trips'&&<TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />}
    {page==='capture'&&canWrite&&<CloudCaptureForm nodes={moveDestinations} disabled={disabled} write={capture}/>}
