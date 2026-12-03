@@ -6,6 +6,7 @@ import { SPATIAL_LIMITS, type SpatialDocument, type SpatialFurniture, type Spati
 import type { ContainmentNode } from '../../domain/types';
 import { generateUuid } from '../../db/dexie';
 import { formatBreadcrumb } from '../../domain/containment';
+import { SpatialFurnitureEditor } from './SpatialFurnitureEditor';
 import { Button } from '../ui/button';
 import { Input, Select } from '../ui/input';
 
@@ -33,6 +34,7 @@ interface Props{
 export function SpatialBuildControls({document:doc,nodes,language,save}:Props){
  const t=copy[language];
  const [draft,setDraft]=useState<Draft|null>(null);
+ const [visual,setVisual]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState(false);
  const lock=useRef(false);
@@ -84,7 +86,11 @@ export function SpatialBuildControls({document:doc,nodes,language,save}:Props){
  return <section className="rounded-xl border border-border-hairline bg-surface p-3 space-y-3">
   <h3 className="font-semibold">{t.title}</h3>
   <p className="text-xs text-ink-muted">{t.tip}</p>
-  {!draft?<div className="space-y-2">
+  {!draft&&<div className="flex flex-wrap gap-2">
+   <Button type="button" size="sm" variant={!visual?'primary':'outline'} onClick={()=>setVisual(false)}>{language==='ar'?'التعديل الدقيق':'Precise forms'}</Button>
+   <Button type="button" size="sm" variant={visual?'primary':'outline'} disabled={!doc.rooms.length} onClick={()=>setVisual(true)}>{language==='ar'?'التعديل البصري':'Visual furniture editor'}</Button>
+  </div>}
+  {visual&&!draft?<SpatialFurnitureEditor document={doc} language={language} save={save}/>:!draft?<div className="space-y-2">
    <label className="block text-xs space-y-1"><span>{libraryCopy.template}</span><Select value={templateId} onChange={e=>setTemplateId(e.target.value)}>{FURNITURE_CATALOG.map(t=><option key={t.id} value={t.id}>{language==='ar'?t.nameAr:t.name} · {t.slots.length}</option>)}</Select></label>
    <div className="flex flex-wrap gap-2">
     <Button type="button" size="sm" onClick={()=>open('room')}>{t.add} {t.room}</Button>

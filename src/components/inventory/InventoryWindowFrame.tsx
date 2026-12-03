@@ -58,7 +58,7 @@ export function InventoryWindowFrame({ window, bounds, floating, zIndex, disable
   }
   return <article ref={setNodeRef} aria-label={label} onPointerDownCapture={onFocus} onFocusCapture={onFocus}
     style={floating ? { position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height, zIndex } : undefined}
-    className={'min-w-0 rounded-xl border bg-surface shadow-sm flex flex-col ' + (isOver ? 'border-accent ring-2 ring-accent' : 'border-border-hairline')}>
+    className={'min-w-0 rounded-xl border bg-surface shadow-sm flex flex-col '+(!floating?'max-h-[min(65dvh,480px)] ':'') + (isOver ? 'border-accent ring-2 ring-accent' : 'border-border-hairline')}>
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-1 p-2 border-b border-border-hairline">
       <h3 className="font-semibold text-sm break-words min-w-0 flex-1">{label}</h3>
       {floating && <button type="button" title={t.keys} aria-label={t.move + ': ' + label} className="touch-none cursor-move rounded-md border border-border-hairline px-2 min-h-9" onPointerDown={e=>start(e,'move')} onPointerMove={update} onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop} onKeyDown={e=>keyboard(e,'move')}>↕</button>}
@@ -66,7 +66,7 @@ export function InventoryWindowFrame({ window, bounds, floating, zIndex, disable
       <Button type="button" size="sm" variant="ghost" onClick={()=>onPatch({minimized:true})}>{t.minimize}</Button>
       <Button type="button" size="sm" variant="outline" aria-label={t.close + ': ' + label} onClick={onClose}>×</Button>
     </header>
-    <div className="flex-1 min-h-0 overflow-auto p-3 space-y-3">{children}</div>
+    <div className="flex-1 min-h-0 overflow-auto overscroll-contain p-3 space-y-3">{children}</div>
     {floating && <div className="shrink-0 flex justify-end px-2 pb-1" dir="ltr">
       <button type="button" title={t.keys} aria-label={t.resize + ': ' + label} className="touch-none cursor-nwse-resize rounded-md border border-border-hairline min-h-8 min-w-10" onPointerDown={e=>start(e,'resize')} onPointerMove={update} onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop} onKeyDown={e=>keyboard(e,'resize')}>↘</button>
     </div>}

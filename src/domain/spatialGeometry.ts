@@ -25,15 +25,20 @@ export function furnitureFootprint(room: SpatialRoom, furniture: SpatialFurnitur
   });
 }
 
+export function spatialGeometryIndex(doc:SpatialDocument){
+ return {rooms:new Map(doc.rooms.map(r=>[r.id,r])),furniture:new Map(doc.furniture.map(f=>[f.id,f]))};
+}
+export type SpatialGeometryIndex=ReturnType<typeof spatialGeometryIndex>;
+
 /** Zone positions are room-local or furniture-local relative to its bottom-centre. */
-export function zoneWorldPosition(doc: SpatialDocument, zone: SpatialZone): SpatialPoint | null {
+export function zoneWorldPosition(doc: SpatialDocument, zone: SpatialZone,index?:SpatialGeometryIndex): SpatialPoint | null {
   const anchor = zone.anchor;
   if (anchor.kind==='room') {
-    const room=doc.rooms.find(r=>r.id===anchor.roomId);
+    const room=index?index.rooms.get(anchor.roomId):doc.rooms.find(r=>r.id===anchor.roomId);
     return room ? {x:room.origin.x+zone.position.x,y:zone.position.y,z:room.origin.z+zone.position.z} : null;
   }
-  const furniture=doc.furniture.find(item=>item.id===anchor.furnitureId);
-  const room=furniture && doc.rooms.find(r=>r.id===furniture.roomId);
+  const furniture=index?index.furniture.get(anchor.furnitureId):doc.furniture.find(item=>item.id===anchor.furnitureId);
+  const room=furniture && (index?index.rooms.get(furniture.roomId):doc.rooms.find(r=>r.id===furniture.roomId));
   if(!furniture||!room)return null;
   const centre=furnitureWorldPosition(room,furniture);
   const rotated=rotateGround(zone.position,furniture.yawDegrees);
