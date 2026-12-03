@@ -1,3 +1,6 @@
+import { SpatialWorkspace } from '../spatial/SpatialWorkspace';
+import { useCloudSpatialDocument } from '../../hooks/useCloudSpatialDocument';
+import { parseSpatialSearchRequest, spatialSearchTargets } from '../../domain/spatialSearch';
 import { LocationInventoryPanels } from '../inventory/LocationInventoryPanels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {Link,useLocation} from 'react-router-dom';
@@ -34,7 +37,8 @@ const labels={
  ar:{travel:'تعديل رحلة',photo:'رفع صورة',title:'المقتنيات — نسخة تجريبية',refresh:'مزامنة وتحديث',cached:'آخر نسخة تم تنزيلها — قد تكون قديمة.',queued:'تعديلات محلية في انتظار التأكيد.',conflict:'تعارض في الإصدار أوقف القائمة. جميع التعديلات التابعة محفوظة للمراجعة.',discard:'تجاهل التعديل المتعارض',denied:'لم تعد لديك صلاحية الوصول.',error:'تعذرت المزامنة. التعديلات المعلقة محفوظة على هذا الجهاز.',localError:'التخزين المحلي غير متاح أو قائمة الانتظار ممتلئة أو متوقفة.',node:'إضافة مكان',item:'إضافة مقتنى',name:'الاسم',root:'بدون مكان أعلى / مكان غير معروف',quantity:'الكمية',add:'حفظ التعديل',empty:'لا توجد مقتنيات بعد',move:'نقل',destination:'الوجهة',loading:'جارٍ تحميل المقتنيات…',unknown:'غير معروف',lent:'معار',search:'البحث عن مقتنى'},
 } as const;
 export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;spaceId:string;canWrite:boolean;page:WorkspacePage}){
- const detailId=cloudDetailId(useLocation().pathname);
+ const route=useLocation();
+ const detailId=cloudDetailId(route.pathname);
  const language=useAppStore(s=>s.language);
  const t=labels[language];
  const {t:translate}=useTranslation();
@@ -147,6 +151,10 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   await capture({kind:'edit',itemId:id,version,details});
  }
  const disabled=busy||blocked||travelPending||!canWrite||!snap||error==='denied';
+ const spatialEnabled=import.meta.env.VITE_CLOUD_SPATIAL_ALPHA==='true';
+ const spatial=useCloudSpatialDocument(actorId,spaceId,spatialEnabled,page==='locations'||page==='search',!disabled&&!stale&&pending.length===0&&!!confirmed);
+ const searchRequest=useMemo(()=>parseSpatialSearchRequest(route.state?.spatialSearch),[route.state]);
+ const spatialMessage=language==='ar'?{loading:'جارٍ تحميل المخطط المشترك…',offline:'المخطط السحابي غير متصل. الحفظ يحتاج اتصالًا.',error:'تعذّر تحديث المخطط أو تأكيد الحفظ. أعد المحاولة.',denied:'لم تعد لديك صلاحية المخطط.',conflict:'تعارض في إصدار المخطط. راجع النسخة الأحدث قبل الحفظ.',ready:'المخطط المشترك — الحفظ مؤكد عبر الخادم.',idle:'',refresh:'تحديث المخطط',pending:'زامن تعديلات المقتنيات المعلقة أولًا.'}:{loading:'Loading shared layout…',offline:'Cloud layout is offline. Saving requires a connection.',error:'Could not refresh the layout or confirm the save. Retry.',denied:'Layout access is no longer authorized.',conflict:'Layout revision conflict. Review the latest version before saving.',ready:'Shared layout — server-acknowledged saves.',idle:'',refresh:'Refresh layout',pending:'Sync pending inventory changes before saving the layout.'};
  const locationOptions=<><option value="">{t.root}</option>{snap?.nodes.filter(n=>!snap.trips?.some(trip=>trip.bags.some(b=>b.nodeId===n.id))).map(n=><option key={n.id} value={n.id}>{location(n.id)}</option>)}</>;
  return <section className="space-y-4">
   <div className="flex justify-between items-center gap-2"><h1 className="text-2xl font-bold tracking-tight">{translate('nav.'+page)}</h1><Button variant="outline" size="sm" disabled={busy} onClick={()=>void run(synchronize)}>{t.refresh}</Button></div>
@@ -167,7 +175,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   }} />}
   {!snap?<p className="text-sm text-ink-muted">{busy?t.loading:''}</p>:<>
    {page==='home'&&<WorkspaceOverview snapshot={snap} canWrite={canWrite}/>}
-   {page==='search'&&readModel&&<InventorySearchView key={readModel.scope} model={readModel} renderResult={i=><div className="flex items-center gap-3 py-3 border-b border-border-hairline"><CloudPhotoSurface {...photoPreview(i.id)} alt={i.name} category={i.category} className="h-14 w-16 shrink-0 rounded-xl"/><div className="min-w-0 flex-1"><Link className="block font-semibold text-sm hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}{i.unit?' '+i.unit:''}</Link>{i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}</div>{canWrite&&<Button variant="outline" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>}/>}
+   {page==='search'&&readModel&&<InventorySearchView key={readModel.scope} model={readModel} renderResult={i=><div className="flex items-center gap-3 py-3 border-b border-border-hairline"><CloudPhotoSurface {...photoPreview(i.id)} alt={i.name} category={i.category} className="h-14 w-16 shrink-0 rounded-xl"/><div className="min-w-0 flex-1"><Link className="block font-semibold text-sm hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}{i.unit?' '+i.unit:''}</Link>{i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}{spatialEnabled&&spatial.loaded&&spatial.status!=='denied'&&spatialSearchTargets(readModel,spatial.document,i.id).map(target=><Link key={JSON.stringify([target.request.nodeId,target.request.zoneId])} to="/locations" state={{spatialSearch:target.request}} className="block rounded-lg border border-border-hairline p-2 mt-1 text-xs text-accent hover:bg-accent-soft">{target.focus?(language==='ar'?'عرض على المخطط':'Show on layout'):(language==='ar'?'فتح مكان التخزين':'Open storage location')}: {location(target.request.nodeId)}{target.zoneName?' · '+(language==='ar'?target.zoneNameAr||target.zoneName:target.zoneName):''} · ×{target.quantity}</Link>)}</div>{canWrite&&<Button variant="outline" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>}/>}
    {page==='items'&&detailId&&(detailItem?<CloudItemDetails key={detailItem.id} actorId={actorId} spaceId={spaceId} item={detailItem} preview={photoPreview(detailItem.id)} snapshot={snap} confirmedVersion={confirmed?.items.find(i=>i.id===detailItem.id)?.version} disabled={disabled} canWrite={canWrite} canMove={!detailItem.isContainer&&!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===detailItem.id&&e.state==='packed'))} onMove={()=>setMoveId(detailItem.id)} write={editDetails}/>:<p>{translate('common.noResults')} <Link to="/items">{translate('common.back')}</Link></p>)}
    {page==='items'&&!detailId&&<>
    <Input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/>
@@ -183,7 +191,11 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
      {i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}
    </div></div>)}</div>
    </>}
-   {page==='locations'&&readModel&&error!=='denied'&&<LocationInventoryPanels key={readModel.scope} model={readModel} transfer={{policy:panelPolicy,disabled:disabled||!snap.trips,write:writePanelMove}} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>}
+   {page==='locations'&&readModel&&error!=='denied'&&(spatialEnabled?<div className="space-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-2"><p role="status" className="text-xs text-ink-muted">{spatialMessage[spatial.status]}</p><Button type="button" size="sm" variant="outline" disabled={spatial.saving||spatial.status==='loading'} onClick={()=>void spatial.refresh()}>{spatialMessage.refresh}</Button></div>
+    {canWrite&&pending.length>0&&<p className="text-xs text-ink-muted">{spatialMessage.pending}</p>}
+    <SpatialWorkspace key={readModel.scope} mode="cloud" model={readModel} document={spatial.document} ready={spatial.loaded} loadError={spatial.status==='error'||spatial.status==='denied'} canEdit={canWrite&&spatial.loaded&&spatial.status!=='denied'} save={spatial.save} searchRequest={searchRequest} searchRequestKey={route.key} transfer={{policy:panelPolicy,disabled:disabled||!snap.trips,write:writePanelMove}} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>
+   </div>:<LocationInventoryPanels key={readModel.scope} model={readModel} transfer={{policy:panelPolicy,disabled:disabled||!snap.trips,write:writePanelMove}} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>)} 
    {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
    {page==='trips'&&<TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />}
    {page==='capture'&&canWrite&&<CloudCaptureForm nodes={moveDestinations} disabled={disabled} write={capture}/>}
