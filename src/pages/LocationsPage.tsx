@@ -13,6 +13,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { LocationInventoryPanels } from '../components/inventory/LocationInventoryPanels';
+import { localMoveWriter } from '../services/localInventoryWriter';
+import type { MoveRequest } from '../domain/inventoryWrites';
 import { useLocalInventoryReadModel } from '../hooks/useLocalInventoryReadModel';
 import { PhotoSurface } from '../components/items/PhotoSurface';
 import { CreateLocationDialog } from '../components/locations/CreateLocationDialog';
@@ -27,6 +29,20 @@ export function LocationsPage() {
   const { activeSpaceId, language } = useAppStore();
 
   const panelModel = useLocalInventoryReadModel(activeSpaceId);
+  const tripGate = useLiveQuery(async () => ({scope: activeSpaceId, hasTrips: (await db.trips.where('spaceId').equals(activeSpaceId).toArray()).some(trip=>!trip.deletedAt)}), [activeSpaceId]);
+  const panelPolicy = useMemo(()=>({blockedNodeIds:new Set<string>(),blockedItemIds:new Set<string>()}),[]);
+  const panelDisabled = tripGate?.scope !== activeSpaceId || tripGate.hasTrips;
+  async function writePanelMove(request: MoveRequest) {
+    if (panelDisabled || request.fromState!=='stored' || request.toState!=='stored' || !request.fromNodeId || !request.toNodeId || request.fromNodeId===request.toNodeId) throw new Error('Panel transfer unavailable');
+    await db.transaction('rw', [db.trips,db.nodes,db.belongings,db.movements,db.syncOutbox], async()=>{
+      const state=useAppStore.getState();
+      if(state.activeSpaceId!==activeSpaceId)throw new Error('Workspace changed');
+      if((await db.trips.where('spaceId').equals(activeSpaceId).toArray()).some(trip=>!trip.deletedAt))throw new Error('Use the existing packing workflow');
+      const item=await db.belongings.get(request.itemId);
+      if(!item||item.isContainer||item.spaceId!==activeSpaceId||item.deletedAt||item.version!==request.version)throw new Error('Belonging changed');
+      await localMoveWriter(activeSpaceId,state.activeUserName)(request);
+    });
+  }
   const [viewMode, setViewMode] = useState<'tree' | 'cards'>('tree');
   const [createOpen, setCreateOpen] = useState(false);
   const [createParentId, setCreateParentId] = useState<string | null>(null);
@@ -284,7 +300,9 @@ export function LocationsPage() {
         </div>
       )}
 
-      {panelModel && <LocationInventoryPanels key={panelModel.scope} model={panelModel} renderPhoto={(item, name) => <PhotoSurface key={item.photos[0]?.thumbUrl || item.photos[0]?.dataUrl || 'empty'} src={item.photos[0]?.thumbUrl || item.photos[0]?.dataUrl} alt={name} category={item.category} className="w-full h-full rounded-lg" />} />}
+      {panelModel && <LocationInventoryPanels key={panelModel.scope} model={panelModel} transfer={{policy:panelPolicy,disabled:panelDisabled,write:writePanelMove}} renderPhoto={(item, name) => <PhotoSurface key={item.photos[0]?.thumbUrl || item.photos[0]?.dataUrl || 'empty'} src={item.photos[0]?.thumbUrl || item.photos[0]?.dataUrl} alt={name} category={item.category} className="w-full h-full rounded-lg" />} />}
+
+      {tripGate?.scope===activeSpaceId && tripGate.hasTrips && <p className="text-xs text-ink-muted">{language==='ar'?'النقل بين النوافذ متوقف مؤقتًا في المساحات التي تحتوي على رحلات؛ استخدم واجهة التعبئة الحالية.':'Panel transfers are temporarily disabled in workspaces with trips; use the existing packing workflow.'}</p>}
 
       <CreateLocationDialog
         open={createOpen}
