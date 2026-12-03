@@ -56,3 +56,33 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:4173/ >/dev/null
           SMOKE_NODE_MODULES="$RUNNER_TEMP/spatial-smoke" node tests/browser/spatial-smoke.mjs
+
+  cloud-spatial-http:
+    name: Supabase authenticated spatial HTTP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.122.1'
+      - name: Start disposable Supabase stack
+        run: |
+          supabase init --help
+          supabase start --help
+          supabase status --help
+          supabase init
+          supabase start -x studio,imgproxy,realtime,postgres-meta,edge-runtime,logflare,vector,supavisor
+      - name: Verify authenticated HTTP and competing revisions
+        run: |
+          supabase status -o json > "$RUNNER_TEMP/spatial-supabase-status.json"
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            import {spawnSync} from "node:child_process";
+            const s=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/spatial-supabase-status.json","utf8"));
+            const r=spawnSync(process.execPath,["tests/cloud/spatial-http.mjs"],{stdio:"inherit",env:{...process.env,SPATIAL_TEST_URL:s.API_URL,SPATIAL_TEST_ANON_KEY:s.ANON_KEY,SPATIAL_TEST_SERVICE_KEY:s.SERVICE_ROLE_KEY}});
+            process.exit(r.status??1);
+          '
+      - name: Stop isolated stack
+        if: always()
+        run: supabase stop
