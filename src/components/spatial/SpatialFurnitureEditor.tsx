@@ -6,13 +6,13 @@ import { MANIPULATION, translateFurniture, resizeFurniture, rotateFurniture, res
 import { Button } from '../ui/button';
 import { Select } from '../ui/input';
 
-interface Props{document:SpatialDocument;language:'en'|'ar';save:(next:SpatialDocument,expectedRevision:number)=>Promise<void>}
+interface Props{document:SpatialDocument;language:'en'|'ar';writeBlocked?:boolean;save:(next:SpatialDocument,expectedRevision:number)=>Promise<void>}
 type Draft={id:string;revision:number;transform:FurnitureTransform};
 type Gesture={pointerId:number;start:GroundPoint;transform:FurnitureTransform;kind:'move'|'resize'};
 const points=(p:GroundPoint[])=>p.map(v=>v.x+','+v.z).join(' ');
 const transform=(f:SpatialFurniture):FurnitureTransform=>({position:f.position,dimensions:f.dimensions,yawDegrees:f.yawDegrees});
 
-export function SpatialFurnitureEditor({document:doc,language,save}:Props){
+export function SpatialFurnitureEditor({document:doc,language,save,writeBlocked=false}:Props){
  const ar=language==='ar';
  const t=ar?{room:'الغرفة',object:'قطعة الأثاث',select:'اختر قطعة أثاث',hint:'اسحب القطعة للتحريك، أو المقبض لتغيير العرض والعمق. احفظ لتطبيق التعديلات.',snap:'محاذاة كل ٥ سم',rotate:'تدوير',height:'الارتفاع',save:'حفظ التعديلات',cancel:'إلغاء التعديلات',stale:'تغيّر المخطط؛ ألغِ التعديلات وأعد الاختيار.',error:'تعذّر حفظ التعديلات.',move:'تحريك',resize:'تغيير الحجم',empty:'أضف أثاثًا إلى الغرفة أولًا.'}:{room:'Room',object:'Furniture',select:'Select furniture',hint:'Drag furniture to move, or its corner handle to resize width and depth. Save to apply.',snap:'Snap to 5 cm',rotate:'Rotate',height:'Height',save:'Save changes',cancel:'Discard changes',stale:'Layout changed; discard and select again.',error:'Could not save changes.',move:'Move',resize:'Resize',empty:'Add furniture to this room first.'};
  const [selectedRoom,setRoom]=useState(doc.rooms[0]?.id??'');
@@ -27,7 +27,7 @@ export function SpatialFurnitureEditor({document:doc,language,save}:Props){
  const gesture=useRef<Gesture|null>(null);
  const item=items.find(f=>f.id===draft?.id);
  const stale=!!draft&&(draft.revision!==doc.revision||!item);
- const editable=!!draft&&!!item&&!stale&&!busy;
+ const editable=!!draft&&!!item&&!stale&&!busy&&!writeBlocked;
  const name=(r:{name:string;nameAr?:string})=>ar?r.nameAr||r.name:r.name;
  if(!room)return null;
  // Frame original geometry, not the preview: pointer coordinates stay stable during a gesture.
