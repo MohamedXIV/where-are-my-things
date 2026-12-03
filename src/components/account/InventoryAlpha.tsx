@@ -1,0 +1,184 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {Link,useLocation} from 'react-router-dom';
+import {cloudDetailId} from '../../domain/workspaceNavigation';
+import {CloudItemDetails} from './CloudItemDetails';
+import type {ItemDetails} from '../../domain/itemDetails';
+import { useTranslation } from 'react-i18next';
+import { formatBreadcrumb } from '../../domain/containment';
+import type { WorkspacePage } from '../../domain/workspaceNavigation';
+import { InventorySearchView } from '../search/InventorySearchView';
+import { cloudInventoryReadModel } from '../../domain/inventoryReadModel';
+import { WorkspaceOverview } from './WorkspaceOverview';
+import {CloudPhotoSurface} from './CloudPhotoSurface';
+import type {DraftPhoto} from './CloudPhotoPicker';
+import {CloudCaptureForm} from './CloudCaptureForm';
+import { SharedMoveDialog } from '../items/SharedMoveDialog';
+import {toCloudMove,type MoveRequest} from '../../domain/inventoryWrites';
+import { Button } from '../ui/button';
+import { TravelAlpha } from './TravelAlpha';
+import type { TravelCommand } from '../../services/travelService';
+import { PhotoAlpha } from './PhotoAlpha';
+import { Input, Select } from '../ui/input';
+import { ConflictReview } from './ConflictReview';
+import { archiveBlockedQueue } from '../../services/conflictRecovery';
+import { cloudInventoryCache as cache, type ConflictArchive } from '../../db/cloudInventoryCache';
+import { isAccessDenied,type InventoryCommand,type InventorySnapshot } from '../../services/inventoryService';
+import { inventoryCommand, photoCommand, travelCommand, projectInventory, type CloudCommand } from '../../domain/cloudQueue';
+import { synchronizeCloudSpace } from '../../services/cloudSyncEngine';
+import type { PendingPhoto } from '../../services/photoService';
+import { useAppStore } from '../../store/useAppStore';
+
+const labels={
+ en:{travel:'Travel update',photo:'Photo upload',title:'Inventory alpha', refresh:'Sync / refresh', cached:'Last downloaded snapshot — may be outdated.', queued:'Local changes awaiting confirmation.', conflict:'A version conflict blocks this queue. All dependent changes are preserved for review.', discard:'Discard conflicting change', denied:'Access is no longer authorized.', error:'Sync could not finish. Pending changes remain on this device.', localError:'Local storage is unavailable or the queue is full or blocked.', node:'Add location',item:'Add belonging',name:'Name',root:'No parent / unknown location',quantity:'Quantity',add:'Save change',empty:'No belongings yet',move:'Move',destination:'Destination',loading:'Loading inventory…',unknown:'Unknown',lent:'Lent',search:'Search belongings'},
+ ar:{travel:'تعديل رحلة',photo:'رفع صورة',title:'المقتنيات — نسخة تجريبية',refresh:'مزامنة وتحديث',cached:'آخر نسخة تم تنزيلها — قد تكون قديمة.',queued:'تعديلات محلية في انتظار التأكيد.',conflict:'تعارض في الإصدار أوقف القائمة. جميع التعديلات التابعة محفوظة للمراجعة.',discard:'تجاهل التعديل المتعارض',denied:'لم تعد لديك صلاحية الوصول.',error:'تعذرت المزامنة. التعديلات المعلقة محفوظة على هذا الجهاز.',localError:'التخزين المحلي غير متاح أو قائمة الانتظار ممتلئة أو متوقفة.',node:'إضافة مكان',item:'إضافة مقتنى',name:'الاسم',root:'بدون مكان أعلى / مكان غير معروف',quantity:'الكمية',add:'حفظ التعديل',empty:'لا توجد مقتنيات بعد',move:'نقل',destination:'الوجهة',loading:'جارٍ تحميل المقتنيات…',unknown:'غير معروف',lent:'معار',search:'البحث عن مقتنى'},
+} as const;
+export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;spaceId:string;canWrite:boolean;page:WorkspacePage}){
+ const detailId=cloudDetailId(useLocation().pathname);
+ const language=useAppStore(s=>s.language);
+ const t=labels[language];
+ const {t:translate}=useTranslation();
+ const [confirmed,setConfirmed]=useState<InventorySnapshot|null>(null);
+ const [pending,setPending]=useState<CloudCommand[]>([]);
+ const [archives,setArchives]=useState<ConflictArchive[]>([]);
+ const snap=useMemo(()=>confirmed?projectInventory(confirmed,pending):null,[confirmed,pending]);
+ const readModel=useMemo(()=>snap?cloudInventoryReadModel(actorId,spaceId,snap):null,[actorId,spaceId,snap]);
+ const nodesMap=useMemo(()=>new Map(snap?.nodes.map(n=>[n.id,n])??[]),[snap]);
+ const blocked=pending.some(p=>p.conflict);
+ const travelPending=pending.some(p=>p.kind==='travel');
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState<'denied'|'error'|'localError'|null>(null);
+ const [stale,setStale]=useState(false);
+ const [name,setName]=useState('');
+ const [nodeId,setNodeId]=useState('');
+ const [query,setQuery]=useState('');
+ const [moveId,setMoveId]=useState('');
+ const lock=useRef(false);
+ const active=useRef(false);
+ async function synchronize(){
+  try{
+   await synchronizeCloudSpace(actorId,spaceId,canWrite,()=>active.current,
+    current=>{if(active.current){setConfirmed(current);setStale(false);}},
+    rows=>{if(active.current)setPending(rows);});
+  }catch(e){
+   if(!active.current)return;
+   if(isAccessDenied(e)){setConfirmed(null);setError('denied');}
+   else {setStale(true);setError('error');}
+  }finally{
+   if(active.current){setPending(await cache.list(actorId,spaceId));setArchives(await cache.listArchives(actorId,spaceId));}
+  }
+ }
+ async function run(fn:()=>Promise<void>){
+  if(lock.current)return;
+  lock.current=true;setBusy(true);setError(null);
+  try{await fn();}catch{if(active.current)setError('localError');}
+  finally{lock.current=false;if(active.current)setBusy(false);}
+ }
+ useEffect(()=>{
+  active.current=true;
+  void run(synchronize);
+  const reconnect=()=>{void run(synchronize);};
+  const resume=()=>{if(document.visibilityState==='visible'&&navigator.onLine)void run(synchronize);};
+  window.addEventListener('online',reconnect);
+  document.addEventListener('visibilitychange',resume);
+  return()=>{active.current=false;window.removeEventListener('online',reconnect);document.removeEventListener('visibilitychange',resume);};
+ },[actorId,spaceId,canWrite]);
+ async function enqueue(row:CloudCommand){
+  if(!canWrite||blocked||travelPending||!confirmed||error==='denied')return;
+  await run(async()=>{
+   await cache.enqueue(actorId,row);
+   if(!active.current)return;
+   setPending(await cache.list(actorId,spaceId));
+   setName('');setMoveId('');
+   if(navigator.onLine)await synchronize();
+   else setStale(true);
+  });
+ }
+ async function capture(command:InventoryCommand,photos:DraftPhoto[]=[]){
+  if(!active.current||!canWrite||blocked||travelPending||!confirmed||error==='denied'||lock.current)throw new Error('Queue unavailable');
+  lock.current=true;setBusy(true);setError(null);
+  try{
+   const rows=[inventoryCommand(spaceId,crypto.randomUUID(),command)];
+   if(photos.length){if(command.kind!=='create'||command.entityKind!=='item'||photos.length>8)throw new Error('Invalid capture batch');for(const p of photos)rows.push(photoCommand({spaceId,itemId:command.entityId,photoId:p.id,blob:p.blob,thumb:p.thumb,createdAt:p.createdAt}));}
+   await cache.enqueueBatch(actorId,rows);
+  }finally{lock.current=false;if(active.current)setBusy(false);}
+  if(active.current)void run(async()=>{setPending(await cache.list(actorId,spaceId));if(navigator.onLine)await synchronize();else setStale(true);});
+ }
+ async function queue(command:InventoryCommand){
+  await enqueue(inventoryCommand(spaceId,crypto.randomUUID(),command));
+ }
+ async function queuePhoto(p:PendingPhoto){
+  if(!active.current||!canWrite||blocked||travelPending||!confirmed||error==='denied'||lock.current)throw new Error('Queue unavailable');
+  lock.current=true;setBusy(true);
+  try{await cache.enqueue(actorId,photoCommand(p));}finally{lock.current=false;if(active.current)setBusy(false);}
+  if(active.current)void run(async()=>{setPending(await cache.list(actorId,spaceId));if(navigator.onLine)await synchronize();else setStale(true);});
+ }
+ function location(id:string|null){return formatBreadcrumb(id,nodesMap,language)||t.unknown;}
+ const item=snap?.items.find(i=>i.id===moveId);
+ const moveDestinations=useMemo(()=>snap?.nodes.filter(n=>!snap.trips?.some(trip=>trip.bags.some(b=>b.nodeId===n.id)))??[],[snap]);
+ const canMove=!!item&&!item.isContainer&&!snap?.trips?.some(trip=>trip.entries.some(e=>e.itemId===item.id&&e.state==='packed'));
+ async function writeMove(request:MoveRequest){
+  if(!active.current||!canWrite||blocked||travelPending||!confirmed||error==='denied'||lock.current||!canMove||item?.id!==request.itemId||item.version!==request.version)throw new Error('Move unavailable; refresh first');
+  lock.current=true;setBusy(true);setError(null);
+  try{
+   await cache.enqueue(actorId,inventoryCommand(spaceId,crypto.randomUUID(),toCloudMove(request)));
+  }finally{lock.current=false;if(active.current)setBusy(false);}
+  // Durable local enqueue is the receipt; a failed network replay is still pending.
+  if(active.current){setMoveId('');void run(async()=>{setPending(await cache.list(actorId,spaceId));if(navigator.onLine)await synchronize();else setStale(true);});}
+ }
+ const photoPreview=(id:string)=>{const path=confirmed?.photoPreviews?.find(p=>p.itemId===id)?.path;const row=pending.find(p=>p.kind==='photo'&&p.payload.itemId===id&&p.payload.thumb);return {path,blob:!path&&row?.kind==='photo'?row.payload.thumb:undefined};};
+ const detailItem=snap?.items.find(i=>i.id===detailId);
+ async function editDetails(id:string,version:number,details:ItemDetails){
+  if(!detailItem||detailItem.id!==id||detailItem.version!==version||detailItem.isContainer)throw new Error('Item changed');
+  await capture({kind:'edit',itemId:id,version,details});
+ }
+ const disabled=busy||blocked||travelPending||!canWrite||!snap||error==='denied';
+ const locationOptions=<><option value="">{t.root}</option>{snap?.nodes.filter(n=>!snap.trips?.some(trip=>trip.bags.some(b=>b.nodeId===n.id))).map(n=><option key={n.id} value={n.id}>{location(n.id)}</option>)}</>;
+ return <section className="space-y-4">
+  <div className="flex justify-between items-center gap-2"><h1 className="text-2xl font-bold tracking-tight">{translate('nav.'+page)}</h1><Button variant="outline" size="sm" disabled={busy} onClick={()=>void run(synchronize)}>{t.refresh}</Button></div>
+  {error&&<p role="alert" className="text-sm text-red-600">{t[error]}</p>}
+  {snap&&stale&&<p className="text-xs text-ink-muted">{t.cached}</p>}
+  {confirmed&&pending.length>0&&<div className="rounded-xl bg-accent-soft p-3 text-sm space-y-2">
+    <p>{pending.length} · {blocked?t.conflict:t.queued}</p>
+    <ol className="list-decimal ps-5 space-y-1 text-xs">{pending.slice(0,8).map(row=><li key={row.id}>{row.kind==='photo'?t.photo:row.kind==='travel'?t.travel:row.payload.command.kind==='create'?row.payload.command.name:row.payload.command.kind==='edit'?translate('common.edit'):t.move}{row.conflict?' — '+t.conflict:''}</li>)}</ol>
+    {pending.length>8&&<p className="text-xs">+{pending.length-8}</p>}
+  </div>}
+  {confirmed&&<ConflictReview rows={pending} archives={archives} canResolve={canWrite&&navigator.onLine&&!!navigator.locks&&error!=='denied'} busy={busy} onArchive={async(expectedIds)=>{
+   if(lock.current||!canWrite||!active.current)throw new Error('Recovery unavailable');
+   lock.current=true;setBusy(true);setError(null);
+   try{
+    await archiveBlockedQueue(actorId,spaceId,expectedIds,()=>active.current);
+    if(active.current){setPending(await cache.list(actorId,spaceId));setArchives(await cache.listArchives(actorId,spaceId));await synchronize();}
+   }finally{lock.current=false;if(active.current)setBusy(false);}
+  }} />}
+  {!snap?<p className="text-sm text-ink-muted">{busy?t.loading:''}</p>:<>
+   {page==='home'&&<WorkspaceOverview snapshot={snap} canWrite={canWrite}/>}
+   {page==='search'&&readModel&&<InventorySearchView key={readModel.scope} model={readModel} renderResult={i=><div className="flex items-center gap-3 py-3 border-b border-border-hairline"><CloudPhotoSurface {...photoPreview(i.id)} alt={i.name} category={i.category} className="h-14 w-16 shrink-0 rounded-xl"/><div className="min-w-0 flex-1"><Link className="block font-semibold text-sm hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}{i.unit?' '+i.unit:''}</Link>{i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}</div>{canWrite&&<Button variant="outline" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>}/>}
+   {page==='items'&&detailId&&(detailItem?<CloudItemDetails key={detailItem.id} actorId={actorId} spaceId={spaceId} item={detailItem} preview={photoPreview(detailItem.id)} snapshot={snap} confirmedVersion={confirmed?.items.find(i=>i.id===detailItem.id)?.version} disabled={disabled} canWrite={canWrite} canMove={!detailItem.isContainer&&!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===detailItem.id&&e.state==='packed'))} onMove={()=>setMoveId(detailItem.id)} write={editDetails}/>:<p>{translate('common.noResults')} <Link to="/items">{translate('common.back')}</Link></p>)}
+   {page==='items'&&!detailId&&<>
+   <Input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/>
+   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+   {snap.items.length===0&&<p className="text-sm text-ink-muted">{t.empty}</p>}
+   {snap.items.length>0&&!snap.items.some(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))&&<p className="text-sm text-ink-muted">{translate('common.noResults')}</p>}
+   {snap.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(i=><div key={i.id} className="rounded-2xl border border-border-hairline bg-surface overflow-hidden">
+     <CloudPhotoSurface {...photoPreview(i.id)} alt={i.name} category={i.category} className="aspect-[4/3] w-full"/>
+     <div className="p-3 space-y-2"><div className="flex items-center justify-between gap-2"><Link className="font-semibold hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}</Link>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>
+     {i.category&&<p className="text-xs text-ink-muted">{translate('categories.'+i.category)}{i.color?' · '+i.color:''}</p>}
+     {i.tags?.length?<p className="text-xs text-ink-muted">{i.tags.join(' · ')}</p>:null}
+     {i.description&&<p className="text-sm">{i.description}</p>}
+     {i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}
+   </div></div>)}</div>
+   </>}
+   {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
+   {page==='trips'&&<TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />}
+   {page==='capture'&&canWrite&&<CloudCaptureForm nodes={moveDestinations} disabled={disabled} write={capture}/>}
+   {page==='items'&&detailId&&detailItem&&<PhotoAlpha key={detailId} fixedItemId={detailId} actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!busy} items={detailId?snap.items.filter(i=>i.id===detailId):snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo'&&p.payload.itemId===detailId).length} enqueue={queuePhoto} />}
+   {(page==='items'||page==='search')&&item&&<SharedMoveDialog key={item.id} belonging={item} nodes={snap.nodes} destinations={moveDestinations} open={!!moveId} disabled={disabled||!canMove} onOpenChange={open=>{if(!open)setMoveId('');}} write={writeMove} />}
+   {canWrite&&page==='locations'&&<form className="space-y-2 border-t border-border-hairline pt-3" onSubmit={e=>{e.preventDefault();void queue({kind:'create',entityId:crypto.randomUUID(),entityKind:'node',name:name.trim(),nodeId:nodeId||null,quantity:1});}}>
+    <h2 className="font-semibold">{t.node}</h2>
+    <Input required aria-label={t.name} placeholder={t.name} value={name} maxLength={120} onChange={e=>setName(e.target.value)}/>
+    <Select aria-label={t.destination} value={nodeId} onChange={e=>setNodeId(e.target.value)}>{locationOptions}</Select>
+    <Button type="submit" disabled={disabled||!name.trim()}>{t.add}</Button>
+   </form>}
+  </>}
+ </section>;
+}

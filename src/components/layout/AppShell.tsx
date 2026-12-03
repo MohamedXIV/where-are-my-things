@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Camera,
   FolderTree,
@@ -14,28 +13,31 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { db } from '../../db/dexie';
 import { cn, getLocalizedName } from '../../lib/utils';
 import { useAppStore } from '../../store/useAppStore';
 import { OfflineBanner, PWAInstallButton } from './PWAInstallButton';
 
+export interface ShellSpace {id:string;name:string;nameAr?:string|null}
 interface AppShellProps {
   children: React.ReactNode;
+  spaces: readonly ShellSpace[];
+  activeSpaceId:string;
+  onSpaceChange:(id:string)=>void;
+  canCapture?:boolean;
+  spaceSwitchDisabled?:boolean;
+  mode:'local'|'cloud';
 }
 
-export function AppShell({ children }: AppShellProps) {
+export function AppShell({ children,spaces,activeSpaceId,onSpaceChange,canCapture=true,spaceSwitchDisabled=false,mode }: AppShellProps) {
   const { t } = useTranslation();
   const location = useLocation();
   const {
-    activeSpaceId,
-    setActiveSpaceId,
     language,
     setLanguage,
     theme,
     setTheme,
   } = useAppStore();
 
-  const spaces = useLiveQuery(() => db.spaces.toArray(), []) ?? [];
   const activeSpace = spaces.find((s) => s.id === activeSpaceId) ?? spaces[0];
 
   const isDark =
@@ -50,10 +52,10 @@ export function AppShell({ children }: AppShellProps) {
   const navItems = [
     { to: '/', label: t('nav.home'), icon: Home, end: true },
     { to: '/items', label: t('nav.items'), icon: Package, end: false },
-    { to: '/capture', label: t('nav.capture'), icon: Camera, end: false, isPrimary: true },
+    { to: '/capture', label: canCapture?t('nav.capture'):t('nav.items'), icon: Camera, end: false, isPrimary: true },
     { to: '/locations', label: t('nav.locations'), icon: FolderTree, end: false },
     { to: '/trips', label: t('nav.trips'), icon: Luggage, end: false },
-  ];
+  ].filter(item=>!item.isPrimary||canCapture);
 
   return (
     <div className="min-h-dvh bg-canvas text-ink flex flex-col md:flex-row">
@@ -77,7 +79,8 @@ export function AppShell({ children }: AppShellProps) {
             <select
               id="desktop-space-select"
               value={activeSpace?.id ?? activeSpaceId}
-              onChange={(e) => setActiveSpaceId(e.target.value)}
+              disabled={spaceSwitchDisabled}
+              onChange={(e) => onSpaceChange(e.target.value)}
               className="w-full min-h-[42px] rounded-xl border border-border-hairline bg-canvas px-3 py-2 text-sm font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {spaces.map((s) => (
@@ -90,7 +93,7 @@ export function AppShell({ children }: AppShellProps) {
         )}
 
         {/* Primary CTA */}
-        <div className="px-4 pb-4">
+        {canCapture&&<div className="px-4 pb-4">
           <Link
             to="/capture"
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-ink hover:bg-accent-hover transition-colors whitespace-nowrap"
@@ -98,7 +101,7 @@ export function AppShell({ children }: AppShellProps) {
             <Camera className="w-4 h-4 shrink-0" />
             <span>{t('nav.capture')}</span>
           </Link>
-        </div>
+        </div>}
 
         {/* Desktop Links */}
         <nav aria-label="Main navigation" className="flex-1 px-3 space-y-1 overflow-y-auto">
@@ -186,21 +189,23 @@ export function AppShell({ children }: AppShellProps) {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         <OfflineBanner />
+        <div className="px-4 pt-2 text-xs text-ink-muted" role="status">{mode==='cloud'?(language==='ar'?'مساحة سحابية تجريبية':'Cloud workspace — alpha'):t('app.localMode')}</div>
 
         {/* Compact Mobile Top Bar (56px height) */}
         <header className="md:hidden sticky top-0 z-30 h-14 bg-surface/90 backdrop-blur-md border-b border-border-hairline px-3 flex items-center justify-between gap-2 pt-safe">
           <div className="flex items-center gap-2 min-w-0">
             <Link
               to="/"
-              className="text-base font-bold tracking-tight text-ink whitespace-nowrap shrink-0"
+              className="text-sm font-bold tracking-tight text-ink truncate min-w-0"
             >
-              {language === 'ar' ? t('app.brandAr') : 'أين أشيائي؟'}
+              {language === 'ar' ? t('app.brandAr') : t('app.name')}
             </Link>
             {spaces.length > 0 && (
               <select
                 aria-label={t('settings.switchSpace')}
                 value={activeSpace?.id ?? activeSpaceId}
-                onChange={(e) => setActiveSpaceId(e.target.value)}
+                disabled={spaceSwitchDisabled}
+              onChange={(e) => onSpaceChange(e.target.value)}
                 className="max-w-[140px] truncate rounded-lg bg-surface-subtle px-2 py-1 text-xs font-medium text-ink focus:outline-none focus:ring-2 focus:ring-accent"
               >
                 {spaces.map((s) => (
@@ -257,7 +262,7 @@ export function AppShell({ children }: AppShellProps) {
           aria-label="Mobile navigation"
           className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-surface/95 backdrop-blur-md border-t border-border-hairline pb-safe"
         >
-          <div className="grid grid-cols-5 items-center h-16 px-1">
+          <div className={cn('grid items-center h-16 px-1',canCapture?'grid-cols-5':'grid-cols-4')}>
             {navItems.map((item) => {
               const Icon = item.icon;
               if (item.isPrimary) {

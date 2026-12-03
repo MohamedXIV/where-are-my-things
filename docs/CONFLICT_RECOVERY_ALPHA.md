@@ -1,0 +1,5 @@
+# Conflict recovery alpha
+
+When the server explicitly rejects the head command as a conflict, the user can review the entire remaining queue and explicitly archive it. Do not discard a prefix with uncertain remote outcomes. Refresh first to reconcile any earlier receipts. Recovery acquires the same Web Lock as replay, reauthorizes the space, validates the exact ordered command IDs and archives the full queue atomically with removal from the active outbox. Photos remain as Blobs in the recovery archive. No server rollback, automatic rebase, or auto-replay from archive. Downloadable recovery ZIP includes commands and compressed photo bytes; unencrypted and not a normal importable inventory backup.
+
+Requires online access, write access in the current UI and Web Locks support. No recovery on unsupported browsers. Account/backend scope remains unchanged. No Supabase migration. Actual IndexedDB upgrade, archive transaction, browser/download and multi-tab tests remain required. Permanent errors and lost responses are retained; not treated as definitive conflicts. No production or billing changes.

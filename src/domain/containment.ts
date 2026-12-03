@@ -15,12 +15,12 @@ export function buildNodesMap(nodes: ContainmentNode[]): Map<string, Containment
  * Moving a container updates only its own parentId; every descendant's
  * effective breadcrumb immediately reflects the new ancestor chain.
  */
-export function resolveBreadcrumb(
+export function resolveBreadcrumb<T extends {id:string;parentId:string|null}>(
   nodeId: string | null | undefined,
-  nodesMap: Map<string, ContainmentNode>,
-): ContainmentNode[] {
+  nodesMap: ReadonlyMap<string,T>,
+): T[] {
   if (!nodeId) return [];
-  const trail: ContainmentNode[] = [];
+  const trail: T[] = [];
   const visited = new Set<string>();
   let currentId: string | null | undefined = nodeId;
 
@@ -38,9 +38,9 @@ export function resolveBreadcrumb(
   return trail.reverse();
 }
 
-export function formatBreadcrumb(
+export function formatBreadcrumb<T extends {id:string;parentId:string|null;name:string;nameAr?:string|null}>(
   nodeId: string | null | undefined,
-  nodesMap: Map<string, ContainmentNode>,
+  nodesMap: ReadonlyMap<string,T>,
   lang: 'ar' | 'en',
   separator = ' / ',
 ): string {

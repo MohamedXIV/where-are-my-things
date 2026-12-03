@@ -21,7 +21,7 @@ import {
   createSpace,
   db,
   inviteMemberToSpace,
-  resetDemoDatabase,
+  createPersonalWorkspace,
   updateMemberRole,
 } from '../db/dexie';
 import type { SpaceRole, ThemeMode } from '../domain/types';
@@ -117,6 +117,8 @@ export function SettingsPage() {
       a.click();
       URL.revokeObjectURL(url);
       setStatusMessage(t('settings.exportSuccess'));
+    } catch {
+      setStatusMessage(language==='ar'?'تعذر إنشاء نسخة احتياطية صالحة. لم تتغير البيانات.':'Could not create a valid backup. Your data was not changed.');
     } finally {
       setBusy(false);
     }
@@ -126,9 +128,9 @@ export function SettingsPage() {
     if (!file) return;
     setBusy(true);
     try {
-      const restored = await importSpaceFromZip(file);
+      const restored = await importSpaceFromZip(file,activeUserName||(language==='ar'?'أنا':'Me'));
       setActiveSpaceId(restored.id);
-      setStatusMessage(t('settings.importSuccess'));
+      setStatusMessage(language==='ar'?'تمت الاستعادة في مساحة جديدة دون تغيير البيانات الموجودة.':'Restored into a new workspace. Existing data was not changed.');
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Import failed');
     } finally {
@@ -136,12 +138,15 @@ export function SettingsPage() {
     }
   };
 
-  const handleResetDemo = async () => {
+  const handleCreatePersonal = async () => {
     setBusy(true);
-    await resetDemoDatabase();
-    setActiveSpaceId('space-family-cairo');
-    setBusy(false);
-    setStatusMessage('Sample data restored');
+    try {
+      const created=await createPersonalWorkspace(activeUserName|| (language==='ar'?'أنا':'Me'));
+      setActiveSpaceId(created.id);
+      setStatusMessage(language==='ar'?'تم إنشاء مساحة شخصية فارغة دون حذف أي بيانات.':'Created an empty personal workspace. Existing data was preserved.');
+    } catch {
+      setStatusMessage(language==='ar'?'تعذر إنشاء المساحة.':'Could not create workspace.');
+    } finally {setBusy(false);}
   };
 
   return (
@@ -377,6 +382,7 @@ export function SettingsPage() {
         <div>
           <h2 className="text-base font-semibold text-ink">{t('settings.backupSection')}</h2>
           <p className="mt-1 text-sm text-ink-muted">{t('settings.backupDesc')}</p>
+          <p className="text-xs text-ink-muted">{language==='ar'?'الملفات غير مشفرة. الاستعادة تنشئ مساحة جديدة ولا تستبدل أي بيانات.':'Archives are not encrypted. Restore creates a new workspace and never overwrites existing data.'}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -392,13 +398,14 @@ export function SettingsPage() {
               type="file"
               accept=".zip,application/zip"
               className="sr-only"
-              onChange={(e) => void handleImportZip(e.target.files?.[0])}
+              disabled={busy}
+              onChange={(e) => {const file=e.target.files?.[0];e.target.value='';void handleImportZip(file);}}
             />
           </label>
 
-          <Button variant="ghost" disabled={busy} onClick={() => void handleResetDemo()}>
+          <Button variant="ghost" disabled={busy} onClick={() => void handleCreatePersonal()}>
             <RotateCcw className="w-4 h-4" />
-            <span>{t('settings.resetDemo')}</span>
+            <span>{language==='ar'?'مساحة شخصية جديدة':'New personal workspace'}</span>
           </Button>
         </div>
       </section>

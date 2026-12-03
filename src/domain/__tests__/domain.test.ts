@@ -1,4 +1,16 @@
+import {assertEnqueueBatch,pendingPhotoBytes,MAX_PENDING_COMMANDS,MAX_PENDING_PHOTO_BYTES} from '../photoQueuePolicy';
+import {itemDetailsDraft,prepareItemDetails,localDetailsPatch,historySchema} from '../itemDetails';
+import {cloudDetailId} from '../workspaceNavigation';
+import {emptyMetadata,prepareCapture} from '../captureMetadata';
+import {prepareMove,toCloudMove,moveDestination} from '../inventoryWrites';
+import {localInventoryReadModel,cloudInventoryReadModel} from '../inventoryReadModel';
+import {workspacePage,effectiveWorkspacePage} from '../workspaceNavigation';
+import {formatBreadcrumb as formatSharedBreadcrumb} from '../containment';
+import {zipSync,strToU8} from 'fflate';
+import {copyBackup,readBackupArchive,validateManifest,imageDataUrl,MAX_IMAGE_BYTES} from '../backupManifest';
 import test from 'node:test';
+import { assertConflictArchive, drainCloudQueue, inventoryCommand, photoCommand, travelCommand, projectInventory, type CloudCommand, type DispatchResult } from '../cloudQueue';
+import type { InventorySnapshot } from '../../services/inventoryService';
 import assert from 'node:assert/strict';
 import {
   applyAllocationMove,
@@ -221,4 +233,312 @@ test('incomplete and unsupported operations cannot be acknowledged by the push e
   assert.equal(getPushBlockReason({ ...op, entityType: 'movement', action: 'move' }), null);
   assert.equal(getPushBlockReason({ ...op, action: 'delete' }), null);
   assert.equal(interruptedOperationPatch().status, 'conflict');
+});
+
+const emptyCloud:InventorySnapshot={nodes:[],items:[]};
+const cloudNode=(id:string,parentId:string|null=null)=>inventoryCommand('s','op-'+id,{kind:'create',entityId:id,entityKind:'node',name:id,nodeId:parentId,quantity:1});
+const cloudItem=inventoryCommand('s','op-item',{kind:'create',entityId:'item',entityKind:'item',name:'Batteries',nodeId:'drawer',quantity:10});
+const cloudMove=(id:string,version:number,fromNodeId:string,toNodeId:string,quantity:number)=>inventoryCommand('s',id,{kind:'move',itemId:'item',version,fromNodeId,fromState:'stored',fromLentTo:null,toNodeId,quantity});
+const cloudPhoto=photoCommand({spaceId:'s',itemId:'item',photoId:'photo-id',blob:new Blob(['test'],{type:'image/jpeg'}),createdAt:now});
+const cloudPrefix=[cloudNode('drawer'),cloudNode('bag','drawer'),cloudItem];
+
+test('cloud projection supports dependent creates, photos and sequential quantity moves',()=>{
+ const rows=[...cloudPrefix,cloudPhoto,cloudMove('m1',1,'drawer','bag',4),cloudMove('m2',2,'bag','drawer',1)];
+ const result=projectInventory(emptyCloud,rows);
+ assert.equal(result.nodes[1].parentId,'drawer');
+ assert.equal(result.items[0].version,3);
+ assert.equal(result.items[0].allocations.find(a=>a.nodeId==='drawer')?.quantity,7);
+ assert.equal(result.items[0].allocations.find(a=>a.nodeId==='bag')?.quantity,3);
+ assert.equal(result.items[0].allocations.reduce((s,a)=>s+a.quantity,0),10);
+ assert.deepEqual(emptyCloud,{nodes:[],items:[]});
+});
+
+test('cloud projection stops at missing dependency or version conflict',()=>{
+ assert.equal(projectInventory(emptyCloud,[cloudItem,cloudNode('drawer')]).nodes.length,0);
+ assert.equal(projectInventory(emptyCloud,[cloudPhoto,cloudNode('drawer')]).nodes.length,0);
+ const base=projectInventory(emptyCloud,cloudPrefix);
+ const result=projectInventory(base,[cloudMove('stale',0,'drawer','bag',1),cloudNode('later')]);
+ assert.deepEqual(result,base);
+ const blocked={...cloudMove('blocked',1,'drawer','bag',1),conflict:true};
+ assert.deepEqual(projectInventory(base,[blocked,cloudNode('later')]),base);
+});
+
+test('cloud projection does not duplicate a create already present after a lost response',()=>{
+ const base=projectInventory(emptyCloud,cloudPrefix);
+ assert.deepEqual(projectInventory(base,cloudPrefix),base);
+});
+
+function queueHarness(initial:CloudCommand[],dispatch:(row:CloudCommand)=>Promise<DispatchResult>,active=()=>true){
+ const rows=[...initial];const acknowledged:string[]=[];const conflicts:string[]=[];
+ const ports={
+  head:async()=>rows[0],
+  dispatch,
+  acknowledge:async(row:CloudCommand)=>{assert.equal(rows[0].id,row.id);acknowledged.push(row.id);rows.shift();},
+  conflict:async(row:CloudCommand)=>{conflicts.push(row.id);rows[0]={...rows[0],conflict:true};},
+  active,
+ };
+ return {rows,acknowledged,conflicts,ports};
+}
+
+test('unified drain dispatches inventory before its dependent photo in FIFO order',async()=>{
+ const seen:string[]=[];
+ const h=queueHarness([...cloudPrefix,cloudPhoto],async row=>{seen.push(row.id);return 'ok';});
+ const result=await drainCloudQueue(h.ports);
+ assert.deepEqual(seen,['op-drawer','op-bag','op-item','photo-id']);
+ assert.deepEqual(h.acknowledged,seen);
+ assert.deepEqual(result,{sent:4,blocked:false});
+});
+
+test('unified drain preserves failed head and retries the same operation ID',async()=>{
+ let attempts=0;
+ const h=queueHarness([cloudItem,cloudPhoto],async row=>{
+  if(row.id===cloudItem.id&&++attempts===1)throw new Error('response lost');
+  return row.id===cloudItem.id?'already_processed':'ok';
+ });
+ await assert.rejects(drainCloudQueue(h.ports),/response lost/);
+ assert.equal(h.rows[0].id,cloudItem.id);
+ assert.deepEqual(h.acknowledged,[]);
+ await drainCloudQueue(h.ports);
+ assert.deepEqual(h.acknowledged,[cloudItem.id,cloudPhoto.id]);
+});
+
+test('unified drain stops at conflict and preserves all later dependent operations',async()=>{
+ const h=queueHarness([cloudItem,cloudPhoto],async()=> 'conflict');
+ assert.deepEqual(await drainCloudQueue(h.ports),{sent:0,blocked:true});
+ assert.deepEqual(h.conflicts,[cloudItem.id]);
+ assert.equal(h.rows.length,2);
+ assert.deepEqual(await drainCloudQueue(h.ports),{sent:0,blocked:true});
+});
+
+test('unified drain stops on scope cancellation and respects a bounded batch',async()=>{
+ let active=true;
+ const h=queueHarness([cloudItem,cloudPhoto],async()=>{active=false;return 'ok';},()=>active);
+ assert.equal((await drainCloudQueue(h.ports)).sent,1);
+ assert.equal(h.rows[0].id,cloudPhoto.id);
+ const limited=queueHarness([...cloudPrefix,cloudPhoto],async()=> 'ok');
+ assert.equal((await drainCloudQueue(limited.ports,2)).sent,2);
+ assert.equal(limited.rows.length,2);
+});
+
+test('workspace projection preserves server-confirmed trips and stops at a pending travel command',()=>{
+ const base:InventorySnapshot={nodes:[],items:[],trips:[{id:'trip',name:'Holiday',destination:'',departureDate:'2027-01-01',returnDate:null,bags:[],entries:[]}]};
+ const row=travelCommand('s','op-trip',{kind:'bag',tripId:'trip',bagId:'b',nodeId:'n',name:'Bag'});
+ assert.deepEqual(projectInventory(base,[row,cloudNode('later')]),base);
+});
+
+test('travel commands share FIFO ordering with inventory and photos',async()=>{
+ const travel=travelCommand('s','op-trip',{kind:'trip',tripId:'trip',name:'Holiday',destination:'',departureDate:'2027-01-01',returnDate:null});
+ const seen:string[]=[];
+ const h=queueHarness([cloudItem,cloudPhoto,travel],async row=>{seen.push(row.kind);return 'ok';});
+ assert.equal((await drainCloudQueue(h.ports)).sent,3);
+ assert.deepEqual(seen,['inventory','photo','travel']);
+});
+
+function backupFixture(){
+ const node={id:'drawer',spaceId:'s',parentId:null,kind:'location',locationType:'drawer',name:'Drawer',tags:[],photoUrl:'photos/loc.jpg',version:1,createdAt:now,updatedAt:now};
+ const item={id:'keys',spaceId:'s',name:'Keys',category:'keys',tags:[],trackingMode:'individual',totalQuantity:1,isContainer:false,photos:[{id:'p',dataUrl:'photos/item.jpg',thumbUrl:'photos/item.jpg',createdAt:now}],allocations:[{id:'a',nodeId:'drawer',state:'stored',quantity:1}],version:1,createdAt:now,updatedAt:now};
+ return {formatVersion:2,exportedAt:now,space:{id:'s',name:'Home',nameAr:'البيت',isPersonal:true,members:[],invitations:[],version:1,createdAt:now,updatedAt:now},nodes:[node],belongings:[item],movements:[],trips:[],packingTemplates:[]};
+}
+const mockJpeg=new Uint8Array([255,216,255,224,0,2,255,217]);
+function archive(m:unknown,photos=true){return zipSync({'inventory.json':strToU8(JSON.stringify(m)),...(photos?{'photos/loc.jpg':mockJpeg,'photos/item.jpg':mockJpeg}:{})});}
+
+test('backup restores both location and belonging images and reads legacy format',()=>{
+ const fixture=backupFixture();
+ for(const version of [1,2]){
+  const restored=readBackupArchive(archive({...fixture,formatVersion:version}));
+  assert.equal(restored.nodes[0].photoUrl,imageDataUrl(mockJpeg));
+  assert.equal(restored.belongings[0].photos[0].dataUrl,imageDataUrl(mockJpeg));
+ }
+});
+test('backup rejects unsupported versions, cross-space records, duplicate IDs and broken allocations',()=>{
+ const f=backupFixture();
+ assert.throws(()=>validateManifest({...f,formatVersion:99}));
+ assert.throws(()=>validateManifest({...f,nodes:[{...f.nodes[0],spaceId:'other'}]}),/Cross-space/);
+ assert.throws(()=>validateManifest({...f,nodes:[f.nodes[0],f.nodes[0]]}),/Duplicate/);
+ assert.throws(()=>validateManifest({...f,belongings:[{...f.belongings[0],totalQuantity:2}]}),/quantity mismatch/);
+ assert.throws(()=>validateManifest({...f,nodes:[{...f.nodes[0],parentId:'drawer'}]}),/cycle/);
+ assert.throws(()=>validateManifest({...f,nodes:[]}),/Missing location/);
+});
+test('backup rejects missing files, remote URLs, unknown archive paths and unsupported image data',()=>{
+ const f=backupFixture();
+ assert.throws(()=>readBackupArchive(archive(f,false)),/image reference/);
+ assert.throws(()=>readBackupArchive(archive({...f,nodes:[{...f.nodes[0],photoUrl:'https://example.invalid/image'}]})),/image reference/);
+ assert.throws(()=>readBackupArchive(zipSync({'inventory.json':strToU8(JSON.stringify(f)),'../unsafe':mockJpeg})),/Invalid archive entry/);
+ assert.throws(()=>imageDataUrl(new Uint8Array([1,2,3])),/Unsupported image/);
+ assert.throws(()=>imageDataUrl(new Uint8Array(MAX_IMAGE_BYTES+1)),/Invalid image size/);
+});
+test('backup rejects oversized archive image before restoration',()=>{
+ const f=backupFixture();
+ assert.throws(()=>readBackupArchive(zipSync({'inventory.json':strToU8(JSON.stringify(f)),'photos/loc.jpg':new Uint8Array(MAX_IMAGE_BYTES+1)})),/expanded size/);
+});
+test('backup copy assigns fresh primary keys, remaps references and strips invitations',()=>{
+ const m=readBackupArchive(archive(backupFixture()));
+ m.space.invitations=[{id:'invite',spaceId:'s',email:'test@example.invalid',role:'viewer',inviteCode:'old',createdAt:now,expiresAt:now}];
+ let i=0;const restored=copyBackup(m,()=>`new-${++i}`,'Local');
+ assert.notEqual(restored.space.id,m.space.id);
+ assert.notEqual(restored.nodes[0].id,m.nodes[0].id);
+ assert.equal(restored.belongings[0].allocations[0].nodeId,restored.nodes[0].id);
+ assert.equal(restored.belongings[0].spaceId,restored.space.id);
+ assert.deepEqual(restored.space.invitations,[]);
+ assert.equal(restored.space.members[0].displayName,'Local');
+ assert.doesNotThrow(()=>validateManifest(restored));
+ assert.equal(m.nodes[0].id,'drawer');
+});
+
+test('conflict recovery only permits a definitively blocked head and the exact reviewed queue',()=>{
+ const head={...cloudItem,conflict:true};
+ assert.doesNotThrow(()=>assertConflictArchive([head,cloudPhoto],[head.id,cloudPhoto.id]));
+ assert.throws(()=>assertConflictArchive([cloudItem,cloudPhoto],[cloudItem.id,cloudPhoto.id]),/blocked head/);
+ assert.throws(()=>assertConflictArchive([cloudPhoto,head],[cloudPhoto.id,head.id]),/blocked head/);
+ assert.throws(()=>assertConflictArchive([head,cloudPhoto],[head.id]),/Queue changed/);
+ assert.throws(()=>assertConflictArchive([head,cloudPhoto],[cloudPhoto.id,head.id]),/Queue changed/);
+});
+
+test('cloud navigation supports all shared sections and blocks unsupported routes',()=>{
+ for(const path of ['/','/items','/capture','/locations','/trips','/search','/settings'])assert.ok(workspacePage(path));
+ assert.equal(workspacePage('/items/'),'items');
+ assert.equal(workspacePage('/items/legacy-demo-id'),null);
+ assert.equal(workspacePage('/__proto__'),null);
+ assert.equal(effectiveWorkspacePage('/capture',false),'items');
+ assert.equal(effectiveWorkspacePage('/capture',true),'capture');
+ assert.equal(effectiveWorkspacePage('/unknown',true),'home');
+});
+test('shared breadcrumb resolves minimal cloud node data without fake local records',()=>{
+ const nodes=new Map([['room',{id:'room',name:'Room',parentId:null}],['drawer',{id:'drawer',name:'Drawer',parentId:'room'}]]);
+ assert.equal(formatSharedBreadcrumb('drawer',nodes,'en'),'Room / Drawer');
+ assert.equal(formatSharedBreadcrumb('missing',nodes,'ar'),'');
+});
+
+test('local inventory read model excludes deleted and foreign-space records',()=>{
+ const item:Belonging={id:'key',spaceId:'space-1',name:'Key',category:'keys',tags:['red'],trackingMode:'individual',totalQuantity:1,isContainer:false,photos:[],allocations:[{id:'a',nodeId:'drawer',state:'stored',quantity:1}],version:1,createdAt:now,updatedAt:now};
+ const model=localInventoryReadModel('space-1',[item,{...item,id:'deleted',deletedAt:now},{...item,id:'foreign',spaceId:'space-2'}],[makeNode({id:'drawer',name:'Drawer'}),makeNode({id:'foreign-node',name:'Other',spaceId:'space-2'}),makeNode({id:'deleted-node',name:'Deleted',deletedAt:now})]);
+ assert.deepEqual(model.items.map(i=>i.id),['key']);
+ assert.deepEqual(model.nodes.map(n=>n.id),['drawer']);
+ assert.equal(model.scope,'space-1');
+ assert.equal(searchInventory('red drawer',model.items,model.nodesMap)[0]?.belonging.id,'key');
+});
+test('cloud read model supports shared Egyptian Arabic search without fabricating metadata',()=>{
+ const snapshot:InventorySnapshot={nodes:[{id:'room',name:'Bedroom',kind:'location',parentId:null,version:1},{id:'drawer',name:'Drawer',kind:'location',parentId:'room',version:1}],items:[{id:'key',name:'Red Key',quantity:1,version:1,isContainer:false,allocations:[{id:'a',nodeId:'drawer',state:'stored',lentTo:null,quantity:1}]}]};
+ const model=cloudInventoryReadModel('actor-a','space-1',snapshot);
+ const matches=searchInventory('المِفتاح الاحمر',model.items,model.nodesMap);
+ assert.equal(matches[0]?.belonging.id,'key');
+ assert.equal(matches[0]?.primaryBreadcrumbEn,'Bedroom / Drawer');
+ assert.equal(searchInventory('الدرج',model.items,model.nodesMap)[0]?.belonging.id,'key');
+ assert.equal(searchInventory('electronics',model.items,model.nodesMap).length,0);
+ assert.equal('category' in model.items[0],false);
+ assert.notEqual(model.scope,cloudInventoryReadModel('actor-b','space-1',snapshot).scope);
+ assert.notEqual(model.scope,cloudInventoryReadModel('actor-a','space-2',snapshot).scope);
+});
+test('cloud search uses locally projected dependent inventory and does not mutate confirmed records',()=>{
+ const projected=projectInventory(emptyCloud,cloudPrefix);
+ const model=cloudInventoryReadModel('actor','space',projected);
+ assert.equal(searchInventory('بطاريات',model.items,model.nodesMap)[0]?.belonging.id,'item');
+ assert.equal(emptyCloud.items.length,0);
+});
+
+test('shared move validates scope destinations and integral source quantities',()=>{
+ const item={id:'item',name:'Batteries',version:7,allocations:[{id:'a',nodeId:'drawer',state:'stored' as const,quantity:10}]};
+ const draft={sourceId:'a',state:'stored' as const,nodeId:'bag',borrower:'',quantity:4,note:'  travel  '};
+ const dest=[{id:'bag',name:'Bag',parentId:null}];
+ const request=prepareMove(item,draft,dest);
+ assert.equal(request.version,7);
+ assert.equal(request.quantity,4);
+ assert.equal(request.note,'travel');
+ assert.equal(request.toNodeId,'bag');
+ assert.throws(()=>prepareMove(item,{...draft,quantity:11},dest),/quantity/);
+ assert.throws(()=>prepareMove(item,{...draft,quantity:1.5},dest),/quantity/);
+ assert.throws(()=>prepareMove(item,{...draft,sourceId:'missing'},dest),/Source/);
+ assert.throws(()=>prepareMove(item,{...draft,nodeId:'foreign'},dest),/Destination/);
+ assert.throws(()=>prepareMove(item,{...draft,state:'lent',borrower:' '},dest),/Borrower/);
+});
+test('shared write request preserves lending and previous borrower in cloud projection',()=>{
+ const base=projectInventory(emptyCloud,cloudPrefix);
+ const item=base.items[0];
+ const lend=prepareMove(item,{sourceId:item.allocations[0].id,state:'lent',nodeId:'ignored',borrower:'  Sara ',quantity:3,note:'  until Friday '},[]);
+ assert.equal(lend.toNodeId,null);
+ assert.equal(lend.lentTo,'Sara');
+ const row=inventoryCommand('s','lend-op',toCloudMove(lend));
+ const next=projectInventory(base,[row]);
+ const lent=next.items[0].allocations.find(a=>a.state==='lent');
+ assert.equal(lent?.lentTo,'Sara');
+ assert.equal(lent?.quantity,3);
+ assert.equal(next.items[0].version,item.version+1);
+ const returned=prepareMove(next.items[0],{sourceId:lent!.id,state:'stored',nodeId:'drawer',borrower:'',quantity:3,note:''},next.nodes);
+ assert.equal(returned.fromLentTo,'Sara');
+ const final=projectInventory(next,[inventoryCommand('s','return-op',toCloudMove(returned))]);
+ assert.equal(final.items[0].allocations.length,1);
+ assert.equal(final.items[0].allocations[0].quantity,10);
+});
+test('legacy durable move commands retain original destination defaults',()=>{
+ const old={kind:'move' as const,itemId:'item',version:1,fromNodeId:'drawer',fromState:'stored' as const,fromLentTo:null,toNodeId:'bag',quantity:1};
+ assert.deepEqual(moveDestination(old),{state:'stored',lentTo:null,note:null});
+ assert.deepEqual(moveDestination({...old,toNodeId:null}),{state:'unknown',lentTo:null,note:null});
+ assert.deepEqual(moveDestination({...old,toNodeId:null,toState:'lent',lentTo:'Sara',note:'loan'}),{state:'lent',lentTo:'Sara',note:'loan'});
+});
+
+test('shared capture normalizes bilingual names, quantity and duplicate tags',()=>{
+ const prepared=prepareCapture({...emptyMetadata('Family'),name:' مفتاح ',alternateName:'Key',category:'keys',trackingMode:'quantity',quantity:2,tagsText:' red،spare, red ',description:' spare house key ',unit:'pcs',color:'red'},'ar');
+ assert.equal(prepared.name,'Key');assert.equal(prepared.metadata.nameAr,'مفتاح');assert.deepEqual(prepared.metadata.tags,['red','spare']);assert.equal(prepared.quantity,2);assert.equal(prepared.metadata.description,'spare house key');
+});
+test('shared capture rejects invalid quantities and oversized metadata',()=>{
+ const draft={...emptyMetadata(),name:'Item',trackingMode:'quantity' as const};
+ assert.throws(()=>prepareCapture({...draft,quantity:1.5},'en'),/quantity/);
+ assert.throws(()=>prepareCapture({...draft,quantity:1000001},'en'),/quantity/);
+ assert.throws(()=>prepareCapture({...draft,tagsText:'x'.repeat(61)},'en'));
+ assert.throws(()=>prepareCapture({...draft,name:' '},'en'));
+ assert.equal(prepareCapture({...draft,trackingMode:'individual',quantity:8,unit:'box'},'en').metadata.unit,undefined);
+});
+test('rich pending capture is searchable by color, tags and alternate names',()=>{
+ const prepared=prepareCapture({...emptyMetadata(),name:'Key',alternateName:'مفتاح',category:'keys',tagsText:'spare',color:'red'},'en');
+ const projected=projectInventory(emptyCloud,[inventoryCommand('s','capture-op',{kind:'create',entityId:'new-key',entityKind:'item',nodeId:null,...prepared})]);
+ const model=cloudInventoryReadModel('actor','s',projected);
+ assert.equal(searchInventory('مفتاح احمر',model.items,model.nodesMap)[0]?.belonging.id,'new-key');
+ assert.equal(searchInventory('spare',model.items,model.nodesMap)[0]?.belonging.id,'new-key');
+ assert.equal(emptyCloud.items.length,0);
+});
+
+test('shared editor represents cleared fields explicitly and normalizes tags',()=>{
+ const d=prepareItemDetails({...itemDetailsDraft({id:'i',version:1,name:'Key',color:'red'}),name:' New key ',color:' ',tags:[' red ','red','spare']});
+ assert.equal(d.name,'New key');assert.equal(d.color,null);assert.deepEqual(d.tags,['red','spare']);
+ assert.equal(localDetailsPatch(d).color,undefined);
+ assert.throws(()=>prepareItemDetails({...d,name:''}));
+ assert.throws(()=>prepareItemDetails({...d,tags:['x'.repeat(61)]}));
+});
+test('projected metadata edit preserves quantities and supports dependent movement',()=>{
+ const base=projectInventory(emptyCloud,cloudPrefix);
+ const item=base.items[0];
+ const d=prepareItemDetails({...itemDetailsDraft(item),name:'Spare batteries',color:'red'});
+ const row=inventoryCommand('s','edit-op',{kind:'edit',itemId:item.id,version:item.version,details:d});
+ const next=projectInventory(base,[row]);
+ assert.equal(next.items[0].name,'Spare batteries');assert.deepEqual(next.items[0].allocations,item.allocations);assert.equal(next.items[0].quantity,item.quantity);assert.equal(next.items[0].version,item.version+1);
+ assert.deepEqual(projectInventory(next,[row]),next);
+ const move=cloudMove('after-edit',item.version+1,'drawer','bag',4);
+ const moved=projectInventory(base,[row,move]);
+ assert.equal(moved.items[0].version,item.version+2);
+ assert.equal(moved.items[0].allocations.reduce((sum,a)=>sum+a.quantity,0),item.quantity);
+});
+test('cloud detail routes accept UUIDs, not legacy or arbitrary paths',()=>{
+ const id='12345678-1234-1234-1234-123456789abc';
+ assert.equal(cloudDetailId('/items/'+id),id);
+ assert.equal(workspacePage('/items/'+id),'items');
+ assert.equal(cloudDetailId('/items/demo-key'),null);
+ assert.equal(cloudDetailId('/items/'+id+'/edit'),null);
+ assert.throws(()=>historySchema.parse([{id:'bad'}]));
+});
+
+test('photo-first batch preserves dependent order and counts both image blobs',()=>{
+ const pair=photoCommand({spaceId:'s',itemId:'item',photoId:'pair',blob:new Blob(['abc'],{type:'image/jpeg'}),thumb:new Blob(['xy'],{type:'image/jpeg'}),createdAt:now});
+ assert.equal(pendingPhotoBytes(pair),5);
+ assert.doesNotThrow(()=>assertEnqueueBatch([],[...cloudPrefix,pair]));
+ assert.equal(projectInventory(emptyCloud,[...cloudPrefix,pair]).items[0]?.id,'item');
+ assert.throws(()=>assertEnqueueBatch([pair],[pair]),/Duplicate/);
+ assert.throws(()=>assertEnqueueBatch([],[pair,{...pair,id:'other',spaceId:'foreign'}]),/Mixed workspace/);
+});
+test('batch admission rejects capacity and conflicting queues without dropping existing operations',()=>{
+ const rows=Array.from({length:MAX_PENDING_COMMANDS},(_,i)=>cloudNode('n'+i));
+ assert.throws(()=>assertEnqueueBatch(rows,[cloudItem]),/queue is full/);
+ assert.equal(rows.length,MAX_PENDING_COMMANDS);
+ assert.throws(()=>assertEnqueueBatch([{...cloudItem,conflict:true}],[cloudPhoto]),/Queue blocked/);
+ const big=photoCommand({spaceId:'s',itemId:'item',photoId:'big',blob:new Blob([new Uint8Array(MAX_PENDING_PHOTO_BYTES)]),thumb:new Blob(['x']),createdAt:now});
+ assert.throws(()=>assertEnqueueBatch([],[big]),/photo queue is full/);
 });

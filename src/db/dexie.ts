@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import {demoAssets} from './demoAssets';
 import {
   applyAllocationMove,
   buildNodesMap,
@@ -60,12 +61,12 @@ export class AynAshyaiDatabase extends Dexie {
 export const db = new AynAshyaiDatabase();
 
 // Generated local daylight photos (reliable bundled assets)
-const IMG_RED_KEY = '/src/assets/images/item_red_key_1795878543901.jpg';
-const IMG_CHARGER = '/src/assets/images/item_laptop_charger_1795878544470.jpg';
-const IMG_PASSPORT = '/src/assets/images/item_passport_wallet_1795878545306.jpg';
-const IMG_SUITCASE = '/src/assets/images/item_carryon_suitcase_1795878546728.jpg';
-const IMG_WARDROBE = '/src/assets/images/loc_cairo_wardrobe_1795878547806.jpg';
-const IMG_WINTER_BOX = '/src/assets/images/item_winter_box_1795878548378.jpg';
+const IMG_RED_KEY = demoAssets['/src/assets/images/item_red_key_1795878543901.jpg'];
+const IMG_CHARGER = demoAssets['/src/assets/images/item_laptop_charger_1795878544470.jpg'];
+const IMG_PASSPORT = demoAssets['/src/assets/images/item_passport_wallet_1795878545306.jpg'];
+const IMG_SUITCASE = demoAssets['/src/assets/images/item_carryon_suitcase_1795878546728.jpg'];
+const IMG_WARDROBE = demoAssets['/src/assets/images/loc_cairo_wardrobe_1795878547806.jpg'];
+const IMG_WINTER_BOX = demoAssets['/src/assets/images/item_winter_box_1795878548378.jpg'];
 
 export async function seedInitialDataIfEmpty(): Promise<void> {
   const existingCount = await db.spaces.count();
@@ -870,12 +871,14 @@ export async function updateBelongingDetails(
       'name' | 'nameAr' | 'description' | 'category' | 'tags' | 'color' | 'ownerLabel' | 'notes' | 'unit' | 'photos'
     >
   >,
+  expected?:{spaceId:string;version:number},
 ): Promise<void> {
-  const existing = await db.belongings.get(belongingId);
-  if (!existing) throw new Error('Belonging not found');
   const now = new Date().toISOString();
 
   await db.transaction('rw', [db.belongings, db.nodes, db.syncOutbox], async () => {
+    const existing=await db.belongings.get(belongingId);
+    if(!existing||existing.deletedAt)throw new Error('Belonging not found');
+    if(expected&&(existing.spaceId!==expected.spaceId||existing.version!==expected.version))throw new Error('Belonging changed');
     const updated: Belonging = {
       ...existing,
       ...patch,
@@ -914,6 +917,8 @@ export async function updateBelongingDetails(
 
 export async function moveBelonging(input: {
   belongingId: string;
+  expectedSpaceId?:string;
+  expectedVersion?:number;
   fromNodeId: string | null;
   fromState: AllocationState;
   fromLentTo?: string;
@@ -924,13 +929,18 @@ export async function moveBelonging(input: {
   movedByName: string;
   note?: string;
 }): Promise<void> {
-  const belonging = await db.belongings.get(input.belongingId);
-  if (!belonging) throw new Error('Belonging not found');
-
   const now = new Date().toISOString();
   const operationId = generateUuid();
 
   await db.transaction('rw', [db.nodes, db.belongings, db.movements, db.syncOutbox], async () => {
+    const belonging=await db.belongings.get(input.belongingId);
+    if(!belonging||belonging.deletedAt)throw new Error('Belonging not found');
+    if(input.expectedSpaceId!==undefined&&belonging.spaceId!==input.expectedSpaceId)throw new Error('Workspace changed');
+    if(input.expectedVersion!==undefined&&belonging.version!==input.expectedVersion)throw new Error('Belonging changed; reopen move dialog');
+    if(input.toState==='stored'){
+      const target=input.toNodeId?await db.nodes.get(input.toNodeId):undefined;
+      if(!target||target.deletedAt||target.spaceId!==belonging.spaceId)throw new Error('Destination unavailable');
+    }
     // If movable container, verify no circular containment cycle and update node.parentId
     if (belonging.isContainer && belonging.containerNodeId) {
       const spaceNodes = await db.nodes.where('spaceId').equals(belonging.spaceId).toArray();
@@ -1388,19 +1398,28 @@ export async function updateMemberRole(
   });
 }
 
-export async function resetDemoDatabase(): Promise<void> {
-  await db.transaction(
-    'rw',
-    [db.spaces, db.nodes, db.belongings, db.movements, db.trips, db.packingTemplates, db.syncOutbox],
-    async () => {
-      await db.spaces.clear();
-      await db.nodes.clear();
-      await db.belongings.clear();
-      await db.movements.clear();
-      await db.trips.clear();
-      await db.packingTemplates.clear();
-      await db.syncOutbox.clear();
-    },
-  );
-  await seedInitialDataIfEmpty();
+/** First-run initialization is atomic; existing data is never replaced. */
+export async function initializeLocalWorkspace(mode:'personal'|'demo',ownerName:string):Promise<Space>{
+ return db.transaction('rw',[db.spaces,db.nodes,db.belongings,db.movements,db.trips,db.packingTemplates],async()=>{
+  const existing=await db.spaces.toArray();
+  if(existing.length)return existing[0];
+  if(mode==='demo'){
+   await seedInitialDataIfEmpty();
+   const sample=await db.spaces.get('space-family-cairo');
+   if(!sample)throw new Error('Sample workspace unavailable');
+   return sample;
+  }
+  return createPersonalWorkspace(ownerName);
+ });
+}
+
+export async function createPersonalWorkspace(ownerName:string):Promise<Space>{
+ const now=new Date().toISOString();
+ const space:Space={
+  id:generateUuid(),name:'My things',nameAr:'أشيائي',isPersonal:true,
+  members:[{id:generateUuid(),userId:'user-local',displayName:ownerName.trim()||'Local user',email:'',role:'owner',joinedAt:now}],
+  invitations:[],version:1,createdAt:now,updatedAt:now,
+ };
+ await db.spaces.add(space);
+ return space;
 }

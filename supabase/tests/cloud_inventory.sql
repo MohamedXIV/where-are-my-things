@@ -1,0 +1,52 @@
+-- Run only on an isolated development database as administrator. Fixtures roll back.
+do $test$
+declare u uuid:=gen_random_uuid(); v uuid:=gen_random_uuid(); w uuid:=gen_random_uuid(); s uuid; other_s uuid; n uuid:=gen_random_uuid(); n2 uuid:=gen_random_uuid(); item uuid:=gen_random_uuid(); op uuid:=gen_random_uuid(); mov uuid:=gen_random_uuid(); token text; snap jsonb; result jsonb; denied boolean;
+begin
+ begin
+ insert into auth.users(id,email,aud,role,email_confirmed_at) values(u,u||'@example.invalid','authenticated','authenticated',now()),(v,v||'@example.invalid','authenticated','authenticated',now()),(w,w||'@example.invalid','authenticated','authenticated',now());
+ perform set_config('request.jwt.claim.sub',u::text,true); set local role authenticated;
+ s:=public.create_family_space('Test family');
+ other_s:=(public.account_bootstrap()->0->>'id')::uuid;
+ result:=public.inventory_create(u,s,gen_random_uuid(),n,'node','Drawer',null,1);
+ if result->>'status'<>'ok' then raise exception 'Node failed'; end if;
+ perform public.inventory_create(u,s,gen_random_uuid(),n2,'node','Box',n,1);
+ result:=public.inventory_create(u,s,op,item,'item','Batteries',n,10);
+ if result->>'status'<>'ok' then raise exception 'Item failed'; end if;
+ result:=public.inventory_create(u,s,op,item,'item','Batteries',n,10);
+ if result->>'status'<>'already_processed' then raise exception 'Replay failed'; end if;
+ denied:=false; begin perform public.inventory_create(u,s,op,item,'item','Different',n,10); exception when invalid_parameter_value then denied:=true; end;
+ if not denied then raise exception 'Replay mismatch accepted'; end if;
+ snap:=public.inventory_snapshot(u,s);
+ if jsonb_array_length(snap->'nodes')<>2 or jsonb_array_length(snap->'items')<>1 or (snap->'items'->0->>'quantity')::int<>10 then raise exception 'Snapshot mismatch'; end if;
+ result:=public.inventory_move(u,mov,s,item,1,n,'stored',null,n2,'stored',null,4,null);
+ if result->>'status'<>'ok' then raise exception 'Move failed'; end if;
+ result:=public.inventory_move(u,mov,s,item,1,n,'stored',null,n2,'stored',null,4,null);
+ if result->>'status'<>'already_processed' then raise exception 'Move replay failed'; end if;
+ result:=public.inventory_move(u,gen_random_uuid(),s,item,1,n,'stored',null,n2,'stored',null,1,null);
+ if result->>'status'<>'conflict' then raise exception 'Stale move accepted'; end if;
+ snap:=public.inventory_snapshot(u,s);
+ if (select sum((x->>'quantity')::int) from jsonb_array_elements(snap->'items'->0->'allocations') x)<>10 then raise exception 'Total changed'; end if;
+ denied:=false; begin perform public.inventory_create(u,other_s,gen_random_uuid(),gen_random_uuid(),'item','Wrong space',n,1); exception when invalid_parameter_value then denied:=true; end;
+ if not denied then raise exception 'Cross-space location allowed'; end if;
+ token:=public.create_space_invite(s,v||'@example.invalid','viewer')->>'token';
+ perform set_config('request.jwt.claim.sub',v::text,true);
+ perform public.accept_space_invite(token);
+ if jsonb_array_length(public.inventory_snapshot(v,s)->'items')<>1 then raise exception 'Viewer read failed'; end if;
+ denied:=false; begin perform public.inventory_create(v,s,gen_random_uuid(),gen_random_uuid(),'item','No',null,1); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'Viewer write allowed'; end if;
+ denied:=false; begin perform public.inventory_snapshot(u,s); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'Actor mismatch allowed'; end if;
+ perform set_config('request.jwt.claim.sub',w::text,true);
+ denied:=false; begin perform public.inventory_snapshot(w,s); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'Outsider read allowed'; end if;
+ denied:=false; begin perform count(*) from public.belongings; exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'Direct table allowed'; end if;
+ reset role; set local role anon;
+ denied:=false; begin perform public.inventory_snapshot(w,s); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'Anon read allowed'; end if;
+ reset role;
+ raise exception using errcode='ZX001',message='Rollback fixtures';
+ exception when sqlstate 'ZX001' then null;
+ end;
+end $test$;
+select 'passed' as result,'nested nodes, creation, create replay, replay mismatch, snapshot, move, move replay, stale move, quantity conservation, cross-space denial, viewer read, viewer write denial, actor mismatch denial, outsider denial, direct table denial, anonymous denial' as checks;

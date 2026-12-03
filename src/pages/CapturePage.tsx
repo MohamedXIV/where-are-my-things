@@ -12,9 +12,11 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import {CaptureMetadataFields} from '../components/capture/CaptureMetadataFields';
+import {prepareCapture,type MetadataDraft} from '../domain/captureMetadata';
 import { CreateLocationDialog } from '../components/locations/CreateLocationDialog';
 import { Button } from '../components/ui/button';
-import { Input, Select, Textarea } from '../components/ui/input';
+import { Select } from '../components/ui/input';
 import { createBelonging, db, generateUuid } from '../db/dexie';
 import { buildNodesMap, formatBreadcrumb } from '../domain/containment';
 import type {
@@ -29,20 +31,9 @@ import { platformAdapter } from '../platform/browserAdapter';
 import { aiService } from '../services/aiService';
 import { useAppStore } from '../store/useAppStore';
 
-const CATEGORIES: BelongingCategory[] = [
-  'keys',
-  'electronics',
-  'documents',
-  'clothes',
-  'travel',
-  'tools',
-  'kitchen',
-  'health',
-  'books',
-  'other',
-];
 
-export function CapturePage() {
+export function CapturePage(){const spaceId=useAppStore(s=>s.activeSpaceId);return <LocalCapturePage key={spaceId}/>;}
+function LocalCapturePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -83,6 +74,9 @@ export function CapturePage() {
   const [color, setColor] = useState('');
   const [ownerLabel, setOwnerLabel] = useState(activeUserName);
   const [notes, setNotes] = useState('');
+  const [description,setDescription]=useState('');
+  const draft:MetadataDraft={name,alternateName:nameAr,description,category,tagsText,color,ownerLabel,notes,trackingMode,quantity,unit};
+  function change(p:Partial<MetadataDraft>){if(p.name!==undefined)setName(p.name);if(p.alternateName!==undefined)setNameAr(p.alternateName);if(p.description!==undefined)setDescription(p.description);if(p.category!==undefined)setCategory(p.category);if(p.tagsText!==undefined)setTagsText(p.tagsText);if(p.color!==undefined)setColor(p.color);if(p.ownerLabel!==undefined)setOwnerLabel(p.ownerLabel);if(p.notes!==undefined)setNotes(p.notes);if(p.trackingMode!==undefined)setTrackingMode(p.trackingMode);if(p.quantity!==undefined)setQuantity(p.quantity);if(p.unit!==undefined)setUnit(p.unit);}
 
   // Quick location dialog & feedback
   const [createLocOpen, setCreateLocOpen] = useState(false);
@@ -103,7 +97,7 @@ export function CapturePage() {
     return nodes.slice(0, 4);
   }, [recentNodeIds, nodesMap, nodes]);
 
-  const effectiveNodeId = selectedNodeId || nodes[0]?.id || '';
+  const effectiveNodeId = nodesMap.has(selectedNodeId)?selectedNodeId:nodes[0]?.id??'';
 
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -157,6 +151,7 @@ export function CapturePage() {
     if (!name.trim()) setName(language === 'ar' ? aiSuggestion.nameAr : aiSuggestion.nameEn);
     if (!nameAr.trim()) setNameAr(language === 'ar' ? aiSuggestion.nameEn : aiSuggestion.nameAr);
     setCategory(aiSuggestion.category);
+    if(aiSuggestion.description&&!description.trim())setDescription(aiSuggestion.description);
     if (aiSuggestion.color && !color.trim()) setColor(aiSuggestion.color);
     if (aiSuggestion.tags.length > 0 && !tagsText.trim()) setTagsText(aiSuggestion.tags.join(', '));
     setAiSuggestion(null);
@@ -172,25 +167,18 @@ export function CapturePage() {
     setSaving(true);
     setError(null);
     try {
+      const prepared=prepareCapture(draft,language);
+      if(isContainer&&prepared.quantity!==1)throw new Error('A movable container must be one item');
       const saved = await createBelonging({
         spaceId: activeSpaceId,
-        name: language === 'ar' ? (nameAr.trim() || name.trim()) : name.trim(),
-        nameAr: language === 'ar' ? name.trim() : nameAr.trim() || undefined,
-        category,
-        tags: tagsText
-          .split(/[,،]/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-        color: color.trim() || undefined,
-        trackingMode,
-        quantity: trackingMode === 'quantity' ? Math.max(1, quantity) : 1,
-        unit: trackingMode === 'quantity' ? unit.trim() || undefined : undefined,
+        name:prepared.name,
+        ...prepared.metadata,
+        quantity:prepared.quantity,
         isContainer,
         isReusableBag: isContainer && isReusableBag,
         nodeId: state === 'stored' ? effectiveNodeId : null,
         state,
-        ownerLabel: ownerLabel.trim() || activeUserName,
-        notes: notes.trim() || undefined,
+        ownerLabel:prepared.metadata.ownerLabel||activeUserName,
         photos,
         createdByName: activeUserName,
       });
@@ -204,7 +192,7 @@ export function CapturePage() {
         setName('');
         setNameAr('');
         setPhotos([]);
-        setNotes('');
+        setNotes('');setDescription('');
         setTagsText('');
         setColor('');
         setQuantity(1);
@@ -352,51 +340,7 @@ export function CapturePage() {
           )}
         </section>
 
-        {/* 2. Core Name & Category */}
-        <section className="rounded-2xl border border-border-hairline bg-surface p-4 sm:p-5 space-y-4">
-          <div>
-            <label htmlFor="cap-name" className="block text-sm font-medium text-ink mb-1.5">
-              {t('capture.nameLabel')} *
-            </label>
-            <Input
-              id="cap-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={t('capture.namePlaceholder')}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div>
-              <label htmlFor="cap-name-alt" className="block text-sm font-medium text-ink mb-1.5">
-                {t('capture.nameArLabel')}
-              </label>
-              <Input
-                id="cap-name-alt"
-                value={nameAr}
-                onChange={(e) => setNameAr(e.target.value)}
-                placeholder={t('capture.nameArPlaceholder')}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="cap-category" className="block text-sm font-medium text-ink mb-1.5">
-                {t('common.category')}
-              </label>
-              <Select
-                id="cap-category"
-                value={category}
-                onChange={(e) => setCategory(e.target.value as BelongingCategory)}
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {t(`categories.${c}`)}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </div>
-        </section>
+        <section className="rounded-2xl border border-border-hairline bg-surface p-4 sm:p-5"><CaptureMetadataFields draft={draft} change={change} section="core" disabled={saving}/></section>
 
         {/* 3. Pick Location (Recent + Dropdown + Inline Quick Create) */}
         <section className="rounded-2xl border border-border-hairline bg-surface p-4 sm:p-5 space-y-3.5">
@@ -480,56 +424,7 @@ export function CapturePage() {
 
           {showMore && (
             <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-border-hairline space-y-4">
-              {/* Tracking Mode */}
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface-subtle">
-                <button
-                  type="button"
-                  onClick={() => setTrackingMode('individual')}
-                  className={`min-h-[38px] rounded-lg text-xs font-medium cursor-pointer ${
-                    trackingMode === 'individual' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted'
-                  }`}
-                >
-                  {t('capture.trackingIndividual')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTrackingMode('quantity')}
-                  className={`min-h-[38px] rounded-lg text-xs font-medium cursor-pointer ${
-                    trackingMode === 'quantity' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted'
-                  }`}
-                >
-                  {t('capture.trackingQuantity')}
-                </button>
-              </div>
-
-              {trackingMode === 'quantity' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label htmlFor="cap-qty" className="block text-sm font-medium text-ink mb-1">
-                      {t('common.quantity')}
-                    </label>
-                    <Input
-                      id="cap-qty"
-                      type="number"
-                      min={1}
-                      value={quantity}
-                      onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="cap-unit" className="block text-sm font-medium text-ink mb-1">
-                      {t('common.unit')}
-                    </label>
-                    <Input
-                      id="cap-unit"
-                      value={unit}
-                      onChange={(e) => setUnit(e.target.value)}
-                      placeholder="pcs / pack"
-                    />
-                  </div>
-                </div>
-              )}
-
+              <CaptureMetadataFields draft={draft} change={change} section="details" disabled={saving}/>
               <div className="space-y-2">
                 <label className="flex items-center gap-2.5 min-h-[40px] text-sm text-ink cursor-pointer">
                   <input
@@ -554,39 +449,6 @@ export function CapturePage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="cap-color" className="block text-sm font-medium text-ink mb-1">
-                    {t('common.color')}
-                  </label>
-                  <Input id="cap-color" value={color} onChange={(e) => setColor(e.target.value)} />
-                </div>
-                <div>
-                  <label htmlFor="cap-owner" className="block text-sm font-medium text-ink mb-1">
-                    {t('common.owner')}
-                  </label>
-                  <Input id="cap-owner" value={ownerLabel} onChange={(e) => setOwnerLabel(e.target.value)} />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="cap-tags" className="block text-sm font-medium text-ink mb-1">
-                  {t('common.tags')}
-                </label>
-                <Input
-                  id="cap-tags"
-                  value={tagsText}
-                  onChange={(e) => setTagsText(e.target.value)}
-                  placeholder={t('common.tagsPlaceholder')}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="cap-notes" className="block text-sm font-medium text-ink mb-1">
-                  {t('common.notes')}
-                </label>
-                <Textarea id="cap-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
-              </div>
             </div>
           )}
         </section>
