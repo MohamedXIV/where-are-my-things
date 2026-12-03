@@ -96,8 +96,7 @@ try{
  await page.locator('canvas[aria-label="3D workspace"]').waitFor();
  await button('Reset camera').waitFor();
  await page.waitForFunction(()=>{const canvas=document.querySelector('canvas[aria-label="3D workspace"]');return canvas&&canvas.width>0&&canvas.height>0;});
- // A functioning canvas must not take the fallback path; allow several software-rendered frames.
- await page.waitForTimeout(1200);
+ await page.locator('canvas[data-render-state="ready"]').waitFor();
  assert.equal(await button('Return to 2D').count(),0,'WebGL renderer fell back');
  assert.equal(await button('Reset camera').isEnabled(),true);
  await panel.waitFor();
