@@ -1,5 +1,6 @@
 import type { SpatialDocument, GroundPoint } from '../../domain/spatialDocument';
 import { APARTMENT_FOCUS, spatialFocusSlice, resolveSpatialFocus, type SpatialFocus } from '../../domain/spatialFocus';
+import { spatialZoneLabel } from '../../domain/spatialLabels';
 import { furnitureParts, FURNITURE_COLORS } from '../../domain/furnitureCatalog';
 import { roomFootprint, furnitureFootprint, zoneWorldPosition, spatialGeometryIndex, furnitureWorldPosition, rotateGround } from '../../domain/spatialGeometry';
 
@@ -71,16 +72,16 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
       {zones.map(({zone,position,locationId})=><g key={zone.id}>
         {locationId&&zone.id===highlightZoneId&&<circle cx={position.x} cy={position.z} r={PLAN_STYLE.zoneRadius*2.3} fill="#f6b73c" fillOpacity={0.35} stroke="#bd7415" strokeWidth={PLAN_STYLE.furnitureStroke} pointerEvents="none"/>}
         <circle cx={position.x} cy={position.z} r={locationId&&zone.id===highlightZoneId?PLAN_STYLE.zoneRadius*1.4:PLAN_STYLE.zoneRadius} fill={locationId?(zone.id===highlightZoneId?'#bd7415':'#167b76'):'#a4a4a4'} stroke="white" strokeWidth={PLAN_STYLE.furnitureStroke}
-          role={interactive&&locationId?'button':undefined} tabIndex={interactive&&locationId?0:undefined} aria-label={name(zone)}
+          role={interactive&&locationId?'button':undefined} tabIndex={interactive&&locationId?0:undefined} aria-label={spatialZoneLabel(doc,zone,language,index)}
           className={interactive&&locationId?'cursor-pointer focus-visible:stroke-black':''}
           onClick={()=>{if(interactive&&locationId)openLocation(locationId);}}
           onKeyDown={e=>{if(interactive&&locationId&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openLocation(locationId);}}}>
-          <title>{name(zone)}</title>
+          <title>{spatialZoneLabel(doc,zone,language,index)}</title>
         </circle>
       </g>)}
     </svg>
     {interactive&&zones.some(z=>z.locationId)&&<div className="shrink-0 max-h-28 overflow-auto px-3 pb-2 flex flex-wrap gap-1" aria-label={language==='ar'?'مناطق التخزين المرتبطة':'Linked storage zones'}>
-      {zones.map(({zone,locationId})=>locationId&&<button type="button" key={zone.id} className={"rounded-lg border bg-surface px-2 py-2 text-xs hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent "+(zone.id===highlightZoneId?"border-amber-600 ring-2 ring-amber-500":"border-border-hairline")} onClick={()=>openLocation(locationId)}>{name(zone)}</button>)}
+      {zones.map(({zone,locationId})=>locationId&&<button type="button" key={zone.id} className={"rounded-lg border bg-surface px-2 py-2 text-xs hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent "+(zone.id===highlightZoneId?"border-amber-600 ring-2 ring-amber-500":"border-border-hairline")} onClick={()=>openLocation(locationId)}>{spatialZoneLabel(doc,zone,language,index)}</button>)}
     </div>}
   </div>;
 }
