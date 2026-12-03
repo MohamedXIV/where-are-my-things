@@ -29,7 +29,7 @@ interface Props {
 
 /** Local alpha only. Parent keys this by authorized workspace scope. */
 export function LocalSpatialInventory({model,transfer,searchRequest,searchRequestKey}:Props){
- const language=useAppStore(s=>s.language),spaceId=model.scope;
+ const language=useAppStore(s=>s.language),spaceId=model.spaceId;
  const t=language==='ar'?{title:'المخطط المكاني (محلي)',create:'إنشاء مخطط',name:'مخطط المنزل',show:'إظهار المخطط',hide:'إخفاء المخطط',build:'وضع البناء',inventory:'وضع المقتنيات',error:'تعذّر تحميل المخطط أو حفظه. حدّث الصفحة وحاول مجددًا.',local:'المخطط محفوظ على هذا الجهاز ويُضمّن في النسخة الاحتياطية.'}:{title:'Spatial layout (local)',create:'Create layout',name:'Home layout',show:'Show floor plan',hide:'Hide floor plan',build:'Build mode',inventory:'Inventory mode',error:'Could not load or save the layout. Refresh and try again.',local:'The layout is stored on this device and included in backups.'};
  const result=useLiveQuery(async()=>{
   try{return {scope:spaceId,doc:await readLocalSpatialDocument(spaceId),error:false};}
