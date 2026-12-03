@@ -1,3 +1,5 @@
+import { fitWindow, openInventoryWindow, focusInventoryWindow, patchInventoryWindow, windowPaintOrder } from '../inventoryWindows';
+import { createInventoryWindowStore } from '../../store/inventoryWindowStore';
 import { locationInventoryRows, openLocationPanel, preparePanelTransfer } from '../locationInventory';
 import {assertEnqueueBatch,pendingPhotoBytes,MAX_PENDING_COMMANDS,MAX_PENDING_PHOTO_BYTES} from '../photoQueuePolicy';
 import {itemDetailsDraft,prepareItemDetails,localDetailsPatch,historySchema} from '../itemDetails';
@@ -593,4 +595,37 @@ test('panel transfer rejects trip source, trip destination, packed items and con
   assert.throws(()=>preparePanelTransfer(model,draft,{...policy,blockedItemIds:new Set([row.item.id])}),/packing/);
   const container=cloudInventoryReadModel('actor','s',{...snapshot,items:snapshot.items.map(i=>({...i,isContainer:true}))});
   assert.throws(()=>preparePanelTransfer(container,draft,policy),/container/);
+});
+
+test('floating windows clamp move and resize to host bounds',()=>{
+ const bounds={width:800,height:600};
+ assert.deepEqual(fitWindow({x:-10,y:999,width:500,height:300},bounds),{x:0,y:300,width:500,height:300});
+ assert.deepEqual(fitWindow({x:50,y:100,width:999,height:999},bounds),{x:0,y:0,width:800,height:600});
+ assert.deepEqual(fitWindow({x:20,y:20,width:1,height:1},{width:200,height:100}),{x:0,y:0,width:200,height:100});
+});
+
+test('floating windows preserve identity, restore and pinned stacking',()=>{
+ const bounds={width:900,height:600},allowed=new Set(['drawer','shelf']);
+ let windows=openInventoryWindow([], 'drawer',allowed,bounds);
+ windows=openInventoryWindow(windows,'shelf',allowed,bounds);
+ windows=patchInventoryWindow(windows,'drawer',{minimized:true,pinned:true,view:'list'},bounds);
+ windows=openInventoryWindow(windows,'drawer',allowed,bounds);
+ assert.equal(windows.length,2);
+ assert.equal(windows.find(w=>w.nodeId==='drawer')?.minimized,false);
+ assert.equal(windows.find(w=>w.nodeId==='drawer')?.view,'list');
+ windows=focusInventoryWindow(windows,'shelf');
+ assert.deepEqual(windowPaintOrder(windows).map(w=>w.nodeId),['shelf','drawer']);
+ assert.deepEqual(openInventoryWindow(windows,'foreign',allowed,bounds),windows);
+});
+
+test('inventory window sessions are independent and remove unavailable locations',()=>{
+ const one=createInventoryWindowStore(),two=createInventoryWindowStore();
+ const bounds={width:900,height:600},allowed=new Set(['drawer','shelf']);
+ one.getState().open('drawer',allowed,bounds);
+ one.getState().open('shelf',allowed,bounds);
+ assert.equal(two.getState().windows.length,0);
+ one.getState().retain(new Set(['shelf']));
+ assert.deepEqual(one.getState().windows.map(w=>w.nodeId),['shelf']);
+ one.getState().close('shelf');
+ assert.equal(one.getState().windows.length,0);
 });
