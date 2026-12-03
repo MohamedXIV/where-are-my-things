@@ -11,10 +11,11 @@ interface Props {
   allowedLocations: ReadonlySet<string>;
   openLocation: (id: string) => void;
   language: 'en' | 'ar';
+  interactive?: boolean;
 }
 
 /** Initial renderer, not an editor: consumes a validated document; no Babylon dependency. */
-export function SpatialFloorPlan({document: doc, spaceId, allowedLocations, openLocation, language}: Props) {
+export function SpatialFloorPlan({document: doc, spaceId, allowedLocations, openLocation, language, interactive=true}: Props) {
   const empty = language==='ar' ? 'لا توجد غرف في المخطط.' : 'No rooms in this floor plan.';
   const title = language==='ar' ? 'المخطط ثنائي الأبعاد' : '2D floor plan';
   if (doc.spaceId!==spaceId || !doc.rooms.length) return <p className="p-4 text-sm text-ink-muted">{empty}</p>;
@@ -36,15 +37,15 @@ export function SpatialFloorPlan({document: doc, spaceId, allowedLocations, open
   const height=Math.max(PLAN_STYLE.minExtent,Math.max(...zs)-z+PLAN_STYLE.margin);
   return <div className="h-full min-h-48 rounded-xl bg-canvas text-ink flex flex-col">
     <h3 className="px-3 pt-2 font-semibold text-sm">{title}</h3>
-    <svg viewBox={[x,z,width,height].join(' ')} className="w-full flex-1 min-h-0" aria-label={title}>
+    <svg viewBox={[x,z,width,height].join(' ')} className="w-full flex-1 min-h-0 min-h-[240px]" aria-label={title}>
       {footprints.map(({room,vertices})=><polygon key={room.id} points={points(vertices)} fill="#ece4d6" stroke="#756a5e" strokeWidth={PLAN_STYLE.roomStroke}><title>{name(room)}</title></polygon>)}
       {furniture.map(({item,vertices})=><polygon key={item.id} points={points(vertices)} fill="#c99d76" stroke="#826044" strokeWidth={PLAN_STYLE.furnitureStroke}><title>{name(item)}</title></polygon>)}
       {zones.map(({zone,position,locationId})=><g key={zone.id}>
         <circle cx={position.x} cy={position.z} r={PLAN_STYLE.zoneRadius} fill={locationId?'#167b76':'#a4a4a4'} stroke="white" strokeWidth={PLAN_STYLE.furnitureStroke}
-          role={locationId?'button':undefined} tabIndex={locationId?0:undefined} aria-label={name(zone)}
-          className={locationId?'cursor-pointer focus-visible:stroke-black':''}
-          onClick={()=>{if(locationId)openLocation(locationId);}}
-          onKeyDown={e=>{if(locationId&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openLocation(locationId);}}}>
+          role={interactive&&locationId?'button':undefined} tabIndex={interactive&&locationId?0:undefined} aria-label={name(zone)}
+          className={interactive&&locationId?'cursor-pointer focus-visible:stroke-black':''}
+          onClick={()=>{if(interactive&&locationId)openLocation(locationId);}}
+          onKeyDown={e=>{if(interactive&&locationId&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openLocation(locationId);}}}>
           <title>{name(zone)}</title>
         </circle>
       </g>)}
