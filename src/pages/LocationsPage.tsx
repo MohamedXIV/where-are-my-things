@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { LocationInventoryPanels } from '../components/inventory/LocationInventoryPanels';
+import { useLocalInventoryReadModel } from '../hooks/useLocalInventoryReadModel';
 import { PhotoSurface } from '../components/items/PhotoSurface';
 import { CreateLocationDialog } from '../components/locations/CreateLocationDialog';
 import { Button } from '../components/ui/button';
@@ -24,6 +26,7 @@ export function LocationsPage() {
   const { t } = useTranslation();
   const { activeSpaceId, language } = useAppStore();
 
+  const panelModel = useLocalInventoryReadModel(activeSpaceId);
   const [viewMode, setViewMode] = useState<'tree' | 'cards'>('tree');
   const [createOpen, setCreateOpen] = useState(false);
   const [createParentId, setCreateParentId] = useState<string | null>(null);
@@ -280,6 +283,8 @@ export function LocationsPage() {
           })}
         </div>
       )}
+
+      {panelModel && <LocationInventoryPanels key={panelModel.scope} model={panelModel} renderPhoto={(item, name) => <PhotoSurface key={item.photos[0]?.thumbUrl || item.photos[0]?.dataUrl || 'empty'} src={item.photos[0]?.thumbUrl || item.photos[0]?.dataUrl} alt={name} category={item.category} className="w-full h-full rounded-lg" />} />}
 
       <CreateLocationDialog
         open={createOpen}
