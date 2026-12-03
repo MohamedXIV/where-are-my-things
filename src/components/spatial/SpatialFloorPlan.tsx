@@ -1,6 +1,7 @@
 import type { SpatialDocument, GroundPoint } from '../../domain/spatialDocument';
 import { resolveZoneLocation } from '../../domain/spatialDocument';
-import { roomFootprint, furnitureFootprint, zoneWorldPosition } from '../../domain/spatialGeometry';
+import { furnitureParts, FURNITURE_COLORS } from '../../domain/furnitureCatalog';
+import { roomFootprint, furnitureFootprint, zoneWorldPosition, furnitureWorldPosition, rotateGround } from '../../domain/spatialGeometry';
 
 const PLAN_STYLE = { margin: 0.35, minExtent: 1, zoneRadius: 0.13, roomStroke: 0.035, furnitureStroke: 0.025 } as const;
 const points = (vertices: GroundPoint[]) => vertices.map(p=>p.x+','+p.z).join(' ');
@@ -24,7 +25,17 @@ export function SpatialFloorPlan({document: doc, spaceId, allowedLocations, open
   const footprints = doc.rooms.map(room=>({room,vertices:roomFootprint(room)}));
   const furniture = doc.furniture.flatMap(item=>{
     const room=rooms.get(item.roomId);
-    return room?[{item,vertices:furnitureFootprint(room,item)}]:[];
+    if(!room)return [];
+    const origin=furnitureWorldPosition(room,item);
+    const parts=furnitureParts(item).sort((a,b)=>(a.centre.y+a.size.height/2)-(b.centre.y+b.size.height/2)).map(part=>{
+      const w=part.size.width/2,d=part.size.depth/2;
+      const vertices=[{x:-w,z:-d},{x:w,z:-d},{x:w,z:d},{x:-w,z:d}].map(p=>{
+        const q=rotateGround({x:p.x+part.centre.x,z:p.z+part.centre.z},item.yawDegrees);
+        return {x:origin.x+q.x,z:origin.z+q.z};
+      });
+      return {...part,vertices};
+    });
+    return [{item,vertices:furnitureFootprint(room,item),parts}];
   });
   const zones = doc.zones.flatMap(zone=>{
     const position=zoneWorldPosition(doc,zone);
@@ -39,7 +50,11 @@ export function SpatialFloorPlan({document: doc, spaceId, allowedLocations, open
     <h3 className="px-3 pt-2 font-semibold text-sm">{title}</h3>
     <svg viewBox={[x,z,width,height].join(' ')} className="w-full flex-1 min-h-0 min-h-[240px]" aria-label={title}>
       {footprints.map(({room,vertices})=><polygon key={room.id} points={points(vertices)} fill="#ece4d6" stroke="#756a5e" strokeWidth={PLAN_STYLE.roomStroke}><title>{name(room)}</title></polygon>)}
-      {furniture.map(({item,vertices})=><polygon key={item.id} points={points(vertices)} fill="#c99d76" stroke="#826044" strokeWidth={PLAN_STYLE.furnitureStroke}><title>{name(item)}</title></polygon>)}
+      {furniture.map(({item,vertices,parts})=><g key={item.id}>
+        <title>{name(item)}</title>
+        <polygon points={points(vertices)} fill="none" stroke="#826044" strokeDasharray="0.06 0.04" strokeWidth={PLAN_STYLE.furnitureStroke}/>
+        {parts.map(part=><polygon key={part.key} points={points(part.vertices)} fill={FURNITURE_COLORS[part.color]} stroke="#826044" strokeWidth={PLAN_STYLE.furnitureStroke}/>)}
+      </g>)}
       {zones.map(({zone,position,locationId})=><g key={zone.id}>
         <circle cx={position.x} cy={position.z} r={PLAN_STYLE.zoneRadius} fill={locationId?'#167b76':'#a4a4a4'} stroke="white" strokeWidth={PLAN_STYLE.furnitureStroke}
           role={interactive&&locationId?'button':undefined} tabIndex={interactive&&locationId?0:undefined} aria-label={name(zone)}
@@ -50,5 +65,8 @@ export function SpatialFloorPlan({document: doc, spaceId, allowedLocations, open
         </circle>
       </g>)}
     </svg>
+    {interactive&&zones.some(z=>z.locationId)&&<div className="shrink-0 max-h-28 overflow-auto px-3 pb-2 flex flex-wrap gap-1" aria-label={language==='ar'?'مناطق التخزين المرتبطة':'Linked storage zones'}>
+      {zones.map(({zone,locationId})=>locationId&&<button type="button" key={zone.id} className="rounded-lg border border-border-hairline bg-surface px-2 py-2 text-xs hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent" onClick={()=>openLocation(locationId)}>{name(zone)}</button>)}
+    </div>}
   </div>;
 }

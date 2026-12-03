@@ -1,3 +1,4 @@
+import {updateTemplateFurniture} from './furnitureEdits';
 import { parseSpatialDocument, assertSpatialBindings, type SpatialDocument, type SpatialRoom, type SpatialFurniture, type SpatialZone } from './spatialDocument';
 
 export function newSpatialDocument(spaceId: string, id: string, name: string): SpatialDocument {
@@ -18,8 +19,19 @@ export function applySpatialEdit(doc:SpatialDocument, expectedRevision:number, e
   if(doc.revision!==expectedRevision)throw new Error('Spatial revision conflict');
   const next={...doc,revision:doc.revision+1};
   if(edit.kind==='room')next.rooms=upsert(doc.rooms,edit.room);
-  else if(edit.kind==='furniture')next.furniture=upsert(doc.furniture,edit.furniture);
-  else next.zones=upsert(doc.zones,edit.zone);
+  else if(edit.kind==='furniture'){
+    if(doc.furniture.some(f=>f.id===edit.furniture.id))return updateTemplateFurniture(doc,expectedRevision,edit.furniture);
+    next.furniture=upsert(doc.furniture,edit.furniture);
+  }else{
+    const old=doc.zones.find(z=>z.id===edit.zone.id);
+    if(old?.templateSlot){
+      // A generated zone permits only label and binding changes through the generic editor.
+      next.zones=upsert(doc.zones,{...old,name:edit.zone.name,nameAr:edit.zone.nameAr,locationId:edit.zone.locationId});
+    }else{
+      if(edit.zone.templateSlot)throw new Error('Template slots must be created with furniture');
+      next.zones=upsert(doc.zones,edit.zone);
+    }
+  }
   return parseSpatialDocument(next,doc.spaceId);
 }
 
