@@ -24,6 +24,7 @@ const yaw = z.number().min(-180).max(180);
 const roomSchema = z.object({
   id, name: label, nameAr: label.optional(),
   origin: ground, dimensions,
+  kind: z.enum(['room','corridor']).optional(),
 }).strict();
 
 const furnitureSchema = z.object({

@@ -1,4 +1,5 @@
 import type { SpatialDocument, GroundPoint } from '../../domain/spatialDocument';
+import { APARTMENT_FOCUS, spatialFocusSlice, resolveSpatialFocus, type SpatialFocus } from '../../domain/spatialFocus';
 import { resolveZoneLocation } from '../../domain/spatialDocument';
 import { furnitureParts, FURNITURE_COLORS } from '../../domain/furnitureCatalog';
 import { roomFootprint, furnitureFootprint, zoneWorldPosition, furnitureWorldPosition, rotateGround } from '../../domain/spatialGeometry';
@@ -13,16 +14,19 @@ interface Props {
   openLocation: (id: string) => void;
   language: 'en' | 'ar';
   interactive?: boolean;
+  focus?: SpatialFocus;
+  onFocus?: (focus:SpatialFocus)=>void;
 }
 
 /** Initial renderer, not an editor: consumes a validated document; no Babylon dependency. */
-export function SpatialFloorPlan({document: doc, spaceId, allowedLocations, openLocation, language, interactive=true}: Props) {
+export function SpatialFloorPlan({document: source, spaceId, allowedLocations, openLocation, language, interactive=true,focus:requested=APARTMENT_FOCUS,onFocus}: Props) {
+  const focus=resolveSpatialFocus(source,requested),doc=spatialFocusSlice(source,focus);
   const empty = language==='ar' ? 'لا توجد غرف في المخطط.' : 'No rooms in this floor plan.';
   const title = language==='ar' ? 'المخطط ثنائي الأبعاد' : '2D floor plan';
   if (doc.spaceId!==spaceId || !doc.rooms.length) return <p className="p-4 text-sm text-ink-muted">{empty}</p>;
   const name = (row: {name:string;nameAr?:string}) => language==='ar' ? row.nameAr || row.name : row.name;
   const rooms = new Map(doc.rooms.map(room=>[room.id,room]));
-  const footprints = doc.rooms.map(room=>({room,vertices:roomFootprint(room)}));
+  const footprints = (focus.kind==='object'?[]:doc.rooms).map(room=>({room,vertices:roomFootprint(room)}));
   const furniture = doc.furniture.flatMap(item=>{
     const room=rooms.get(item.roomId);
     if(!room)return [];
@@ -49,8 +53,16 @@ export function SpatialFloorPlan({document: doc, spaceId, allowedLocations, open
   return <div className="h-full min-h-48 rounded-xl bg-canvas text-ink flex flex-col">
     <h3 className="px-3 pt-2 font-semibold text-sm">{title}</h3>
     <svg viewBox={[x,z,width,height].join(' ')} className="w-full flex-1 min-h-0 min-h-[240px]" aria-label={title}>
-      {footprints.map(({room,vertices})=><polygon key={room.id} points={points(vertices)} fill="#ece4d6" stroke="#756a5e" strokeWidth={PLAN_STYLE.roomStroke}><title>{name(room)}</title></polygon>)}
-      {furniture.map(({item,vertices,parts})=><g key={item.id}>
+      {footprints.map(({room,vertices})=><g key={room.id}>
+        <polygon points={points(vertices)} fill={room.kind==='corridor'?'#d0cabd':'#ece4d6'} stroke="#756a5e" strokeWidth={PLAN_STYLE.roomStroke}
+          role={interactive&&focus.kind==='apartment'&&onFocus?'button':undefined} tabIndex={interactive&&focus.kind==='apartment'&&onFocus?0:undefined} aria-label={name(room)}
+          onClick={()=>{if(interactive&&focus.kind==='apartment')onFocus?.({kind:'room',roomId:room.id});}}
+          onKeyDown={e=>{if(interactive&&focus.kind==='apartment'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onFocus?.({kind:'room',roomId:room.id});}}}><title>{name(room)}</title></polygon>
+        {focus.kind==='apartment'&&<text x={room.origin.x+room.dimensions.width/2} y={room.origin.z+room.dimensions.depth/2} fontSize={Math.min(room.dimensions.width,room.dimensions.depth)*0.12} textAnchor="middle" fill="#554a40" pointerEvents="none">{name(room)}</text>}
+      </g>)}
+      {furniture.map(({item,vertices,parts})=><g key={item.id} role={interactive&&focus.kind==='room'&&onFocus?'button':undefined} tabIndex={interactive&&focus.kind==='room'&&onFocus?0:undefined} aria-label={name(item)}
+        onClick={()=>{if(interactive&&focus.kind==='room')onFocus?.({kind:'object',furnitureId:item.id});}}
+        onKeyDown={e=>{if(interactive&&focus.kind==='room'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onFocus?.({kind:'object',furnitureId:item.id});}}}>
         <title>{name(item)}</title>
         <polygon points={points(vertices)} fill="none" stroke="#826044" strokeDasharray="0.06 0.04" strokeWidth={PLAN_STYLE.furnitureStroke}/>
         {parts.map(part=><polygon key={part.key} points={points(part.vertices)} fill={FURNITURE_COLORS[part.color]} stroke="#826044" strokeWidth={PLAN_STYLE.furnitureStroke}/>)}

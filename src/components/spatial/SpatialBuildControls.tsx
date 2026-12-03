@@ -64,7 +64,7 @@ export function SpatialBuildControls({document:doc,nodes,language,save}:Props){
   const dims={width:num('width'),depth:num('depth'),height:num('height')};
   let edit:SpatialEdit;
   if(draft.kind==='room'){
-   const value:SpatialRoom={...fields,origin:{x:position.x,z:position.z},dimensions:dims};edit={kind:'room',room:value};
+   const value:SpatialRoom={...fields,origin:{x:position.x,z:position.z},dimensions:dims,kind:str('roomKind')==='corridor'?'corridor':'room'};edit={kind:'room',room:value};
   }else if(draft.kind==='furniture'){
    const value:SpatialFurniture={...fields,roomId:str('roomId'),templateId:furniture?.templateId??draft.templateId??FURNITURE_CATALOG[0].id,position,dimensions:dims,yawDegrees:num('yaw')};edit={kind:'furniture',furniture:value};
   }else{
@@ -102,6 +102,7 @@ export function SpatialBuildControls({document:doc,nodes,language,save}:Props){
      <label className="text-xs space-y-1"><span>{t.name}</span><Input name="name" defaultValue={existing?.name??template?.name??''} required maxLength={SPATIAL_LIMITS.labelLength}/></label>
      <label className="text-xs space-y-1"><span>{t.nameAr}</span><Input name="nameAr" defaultValue={existing?.nameAr??template?.nameAr??''} maxLength={SPATIAL_LIMITS.labelLength}/></label>
     </div>
+    {draft.kind==='room'&&<label className="block text-xs space-y-1"><span>{language==='ar'?'نوع المساحة':'Space type'}</span><Select name="roomKind" defaultValue={room?.kind??'room'}><option value="room">{t.room}</option><option value="corridor">{language==='ar'?'ممر':'Corridor'}</option></Select></label>}
     {draft.kind==='furniture'&&<label className="block text-xs space-y-1"><span>{t.room}</span><Select name="roomId" defaultValue={furniture?.roomId??doc.rooms[0]?.id} required>{doc.rooms.map(r=><option key={r.id} value={r.id}>{rowName(r)}</option>)}</Select><span className="text-ink-muted">{template?(language==='ar'?template.nameAr:template.name):furniture?.templateId??t.generic}</span></label>}
     {draft.kind==='zone'&&<>
      {generated?<p className="text-xs text-ink-muted">{libraryCopy.generated}</p>:<>

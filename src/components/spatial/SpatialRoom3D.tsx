@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents';
-import { projectSpatialRoom } from '../../domain/spatialRoomProjection';
+import { type SpatialFocus } from '../../domain/spatialFocus';
+import { projectSpatialView } from '../../domain/spatialRoomProjection';
 import type { SpatialDocument } from '../../domain/spatialDocument';
-import { createBabylonRoomScene } from './babylonRoomScene';
+import { createBabylonSpatialScene } from './babylonRoomScene';
 import { Button } from '../ui/button';
 
 interface Props{
  document:SpatialDocument;
- roomId:string;
+ focus:SpatialFocus;
+ onFocus:(focus:SpatialFocus)=>void;
  spaceId:string;
  allowedLocations:ReadonlySet<string>;
  openLocation:(id:string)=>void;
@@ -16,19 +18,19 @@ interface Props{
  interactive:boolean;
  onFallback:()=>void;
 }
-export default function SpatialRoom3D({document:doc,roomId,spaceId,allowedLocations,openLocation,language,interactive,onFallback}:Props){
+export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowedLocations,openLocation,language,interactive,onFallback}:Props){
  const canvasRef=useRef<HTMLCanvasElement>(null);
- const latest=useRef({openLocation,interactive,allowedLocations});
- latest.current={openLocation,interactive,allowedLocations};
+ const latest=useRef({openLocation,interactive,allowedLocations,onFocus});
+ latest.current={openLocation,interactive,allowedLocations,onFocus};
  const [failed,setFailed]=useState(false);
- const projection=useMemo(()=>doc.spaceId===spaceId?projectSpatialRoom(doc,roomId):null,[doc,roomId,spaceId]);
+ const projection=useMemo(()=>doc.spaceId===spaceId?projectSpatialView(doc,focus):null,[doc,focus,spaceId]);
  const allowedKey=JSON.stringify(projection?.zones.map(z=>z.locationId!==null&&allowedLocations.has(z.locationId))??[]);
- const t=language==='ar'?{title:'الغرفة ثلاثية الأبعاد',help:'اسحب لتدوير الكاميرا، وقرّب أو بعّد بعجلة الفأرة أو بإصبعين.',failed:'تعذّر تشغيل العرض ثلاثي الأبعاد على هذا الجهاز.',large:'هذه الغرفة تتجاوز حدود العرض ثلاثي الأبعاد الحالية.',back:'العودة إلى 2D',empty:'اختر غرفة',zones:'مناطق التخزين المرتبطة'}:{title:'3D room',help:'Drag to orbit; use the wheel or pinch to zoom.',failed:'3D could not start on this device.',large:'This room exceeds the current 3D rendering budget.',back:'Return to 2D',empty:'Choose a room',zones:'Linked storage zones'};
+ const t=language==='ar'?{title:'العرض ثلاثي الأبعاد',help:'اسحب لتدوير الكاميرا، وقرّب أو بعّد بعجلة الفأرة أو بإصبعين.',failed:'تعذّر تشغيل العرض ثلاثي الأبعاد على هذا الجهاز.',large:'هذا العرض يتجاوز حدود العرض ثلاثي الأبعاد الحالية.',back:'العودة إلى 2D',empty:'اختر غرفة',zones:'مناطق التخزين المرتبطة'}:{title:'3D workspace',help:'Drag to orbit; use the wheel or pinch to zoom.',failed:'3D could not start on this device.',large:'This view exceeds the current 3D rendering budget.',back:'Return to 2D',empty:'Choose a room',zones:'Linked storage zones'};
  useEffect(()=>{
   const canvas=canvasRef.current;
   if(!canvas||!projection||projection.overBudget)return;
   let engine:Engine|undefined;
-  let scene:ReturnType<typeof createBabylonRoomScene>['scene']|undefined;
+  let scene:ReturnType<typeof createBabylonSpatialScene>['scene']|undefined;
   let observer:ResizeObserver|undefined;
   let active=true;
   const resize=()=>engine?.resize();
@@ -38,13 +40,18 @@ export default function SpatialRoom3D({document:doc,roomId,spaceId,allowedLocati
    if(!Engine.isSupported())throw new Error('WebGL unavailable');
    engine=new Engine(canvas,true,{preserveDrawingBuffer:false,stencil:false,loseContextOnDispose:true},false);
    engine.setHardwareScalingLevel(Math.max(1,window.devicePixelRatio/1.5));
-   const result=createBabylonRoomScene(engine,projection,latest.current.allowedLocations,canvas);
+   const result=createBabylonSpatialScene(engine,projection,latest.current.allowedLocations,canvas);
    scene=result.scene;
+   for(const id of result.furnitureMeshes.keys()){const mesh=scene.getMeshById(id);if(mesh)mesh.isPickable=true;}
    scene.onPointerObservable.add(info=>{
     if(info.type!==PointerEventTypes.POINTERTAP||!latest.current.interactive)return;
     const mesh=info.pickInfo?.pickedMesh;
     const location=mesh&&result.markerLocations.get(mesh.id);
-    if(location&&latest.current.allowedLocations.has(location))latest.current.openLocation(location);
+    if(location&&latest.current.allowedLocations.has(location)){latest.current.openLocation(location);return;}
+    if(!mesh)return;
+    const roomId=result.roomMeshes.get(mesh.id),furnitureId=result.furnitureMeshes.get(mesh.id);
+    if(roomId)latest.current.onFocus({kind:'room',roomId});
+    else if(furnitureId)latest.current.onFocus({kind:'object',furnitureId});
    });
    engine.onContextLostObservable.add(fail);
    if(typeof ResizeObserver!=='undefined'){observer=new ResizeObserver(resize);observer.observe(canvas);}

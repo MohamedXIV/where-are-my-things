@@ -7,19 +7,23 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
-import type { SpatialRoomProjection } from '../../domain/spatialRoomProjection';
+import type { SpatialRoomProjection, SpatialViewProjection } from '../../domain/spatialRoomProjection';
 
 const STYLE={floorThickness:0.08,wallThickness:0.08,wallHeightRatio:0.46,maxWallHeight:1.3,markerDiameter:0.15,markerSegments:8,minimumRadius:1.5,maximumRadiusFactor:4,initialRadiusFactor:1.6} as const;
 
 export function createBabylonRoomScene(engine:AbstractEngine,projection:SpatialRoomProjection,allowed:ReadonlySet<string>,canvas?:HTMLCanvasElement){
+ const r=projection.room;
+ return createBabylonSpatialScene(engine,{...projection,focus:{kind:'room',roomId:r.id},rooms:[r],bounds:{minX:r.origin.x,maxX:r.origin.x+r.dimensions.width,minY:0,maxY:r.dimensions.height,minZ:r.origin.z,maxZ:r.origin.z+r.dimensions.depth}},allowed,canvas);
+}
+
+export function createBabylonSpatialScene(engine:AbstractEngine,projection:SpatialViewProjection,allowed:ReadonlySet<string>,canvas?:HTMLCanvasElement){
  if(projection.overBudget)throw new Error('Room exceeds 3D render budget');
  const scene=new Scene(engine);
  try{
   scene.clearColor=Color4.FromHexString('#F0EDE6FF');
-  const {room,parts,zones}=projection;
-  const {x,z}=room.origin,{width,depth,height}=room.dimensions;
-  const center=new Vector3(x+width/2,height*0.18,z+depth/2);
-  const extent=Math.max(width,depth,height,STYLE.minimumRadius);
+  const {rooms,parts,zones,bounds,focus}=projection;
+  const center=new Vector3((bounds.minX+bounds.maxX)/2,(bounds.minY+bounds.maxY)/2,(bounds.minZ+bounds.maxZ)/2);
+  const extent=Math.max(bounds.maxX-bounds.minX,bounds.maxY-bounds.minY,bounds.maxZ-bounds.minZ,STYLE.minimumRadius);
   const camera=new ArcRotateCamera('room-camera',-Math.PI/3,Math.PI/3,extent*STYLE.initialRadiusFactor,center,scene);
   camera.lowerRadiusLimit=STYLE.minimumRadius/2;camera.upperRadiusLimit=extent*STYLE.maximumRadiusFactor;
   camera.lowerBetaLimit=0.1;camera.upperBetaLimit=Math.PI/2-0.02;
@@ -37,12 +41,24 @@ export function createBabylonRoomScene(engine:AbstractEngine,projection:SpatialR
   const box=(id:string,position:Vector3,size:{width:number;height:number;depth:number},color:string,rotation=0)=>{
    const mesh=CreateBox(id,size,scene);mesh.position.copyFrom(position);mesh.rotation.y=rotation;mesh.material=material(color);mesh.isPickable=false;return mesh;
   };
-  box('floor',new Vector3(center.x,-STYLE.floorThickness/2,center.z),{width,depth,height:STYLE.floorThickness},'#DFCAA8');
-  // Low cutaway walls show the room boundary without hiding furniture.
-  const wallHeight=Math.min(height*STYLE.wallHeightRatio,STYLE.maxWallHeight);
-  box('back-wall',new Vector3(center.x,wallHeight/2,z),{width,height:wallHeight,depth:STYLE.wallThickness},'#D2DCD0');
-  box('left-wall',new Vector3(x,wallHeight/2,center.z),{width:STYLE.wallThickness,height:wallHeight,depth},'#C6D2C7');
-  for(const part of parts)box(part.id,new Vector3(part.position.x,part.position.y,part.position.z),part.size,part.color,part.yawRadians);
+  const roomMeshes=new Map<string,string>(),furnitureMeshes=new Map<string,string>();
+  for(const room of rooms){
+   const {x,z}=room.origin,{width,depth,height}=room.dimensions;
+   const cx=x+width/2,cz=z+depth/2;
+   const floor=box('floor:'+room.id,new Vector3(cx,-STYLE.floorThickness/2,cz),{width,depth,height:STYLE.floorThickness},room.kind==='corridor'?'#C9C3B4':'#DFCAA8');
+   if(focus.kind==='apartment'){floor.isPickable=true;roomMeshes.set(floor.id,room.id);}
+   // Apartment view uses floor outlines rather than duplicate internal walls.
+   if(focus.kind==='room'){
+    const wallHeight=Math.min(height*STYLE.wallHeightRatio,STYLE.maxWallHeight);
+    box('back-wall:'+room.id,new Vector3(cx,wallHeight/2,z),{width,height:wallHeight,depth:STYLE.wallThickness},'#D2DCD0');
+    box('left-wall:'+room.id,new Vector3(x,wallHeight/2,cz),{width:STYLE.wallThickness,height:wallHeight,depth},'#C6D2C7');
+   }
+  }
+  for(const part of parts){
+   const mesh=box(part.id,new Vector3(part.position.x,part.position.y,part.position.z),part.size,part.color,part.yawRadians);
+   // Furniture picking is enabled only on the new multi-level view path.
+   if(focus.kind==='room'){furnitureMeshes.set(mesh.id,part.furnitureId);}
+  }
   const markerLocations=new Map<string,string>();
   for(const zone of zones){
    const linked=zone.locationId!==null&&allowed.has(zone.locationId);
@@ -52,6 +68,6 @@ export function createBabylonRoomScene(engine:AbstractEngine,projection:SpatialR
    marker.renderingGroupId=1;marker.isPickable=linked;
    if(linked&&zone.locationId)markerLocations.set(marker.id,zone.locationId);
   }
-  return {scene,camera,markerLocations};
+  return {scene,camera,markerLocations,roomMeshes,furnitureMeshes};
  }catch(error){scene.dispose();throw error;}
 }
