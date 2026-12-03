@@ -1,3 +1,5 @@
+import { FURNITURE_CATALOG, furnitureTemplate, furnitureParts } from '../furnitureCatalog';
+import { addTemplateFurniture, updateTemplateFurniture } from '../furnitureEdits';
 import { applySpatialEdit, newSpatialDocument, validateSpatialSave } from '../spatialEdits';
 import { parseSpatialDocument, assertSpatialBindings, resolveZoneLocation, editFurnitureTransform, removeVisualFurniture, type SpatialDocument } from '../spatialDocument';
 import { roomFootprint, furnitureFootprint, furnitureWorldPosition, zoneWorldPosition } from '../spatialGeometry';
@@ -725,4 +727,56 @@ test('v3 backup round-trips spatial documents and remaps stable anchors and inve
  assert.throws(()=>validateManifest({...backupFixture(),formatVersion:2,spatialDocuments:[original]}),/Unsupported spatial/);
  assert.throws(()=>validateManifest({...backupFixture(),formatVersion:3,spatialDocuments:[{...original,spaceId:'foreign'}]}),/Cross-space/);
  assert.throws(()=>validateManifest({...backupFixture(),formatVersion:3,spatialDocuments:[{...original,zones:[{...original.zones[0],locationId:'foreign'}]}]}),/Missing location/);
+});
+
+test('furniture catalog has unique stable template, part and slot keys and finite positive geometry',()=>{
+ assert.equal(FURNITURE_CATALOG.length,12);
+ assert.equal(new Set(FURNITURE_CATALOG.map(t=>t.id)).size,FURNITURE_CATALOG.length);
+ for(const template of FURNITURE_CATALOG){
+  assert.equal(new Set(template.parts.map(p=>p.key)).size,template.parts.length);
+  assert.equal(new Set(template.slots.map(s=>s.key)).size,template.slots.length);
+  const parts=furnitureParts({id:'f',roomId:'room',templateId:template.id,name:template.name,position:{x:0,y:0,z:0},dimensions:template.dimensions,yawDegrees:0});
+  for(const p of parts){
+   assert.ok(Object.values(p.size).every(v=>Number.isFinite(v)&&v>0));
+   assert.ok(Object.values(p.centre).every(Number.isFinite));
+  }
+ }
+ assert.equal(furnitureTemplate('missing'),undefined);
+});
+test('template creation generates independent unbound zones atomically and retains stable identities',()=>{
+ const doc=spatialFixture(),template=furnitureTemplate('nightstand-v1')!;
+ const item={id:'nightstand',roomId:'room',templateId:template.id,name:template.name,dimensions:template.dimensions,position:{x:1,y:0,z:1},yawDegrees:0};
+ let seq=0;
+ const next=addTemplateFurniture(doc,1,item,()=> 'generated-'+(++seq));
+ assert.equal(next.revision,2);
+ const generated=next.zones.filter(z=>z.templateSlot);
+ assert.equal(generated.length,3);
+ assert.ok(generated.every(z=>z.locationId===null));
+ assert.equal(doc.zones.length,1);
+ assert.throws(()=>addTemplateFurniture(next,1,item,()=> 'another'),/revision/);
+ assert.throws(()=>addTemplateFurniture(next,2,item,()=> 'another'),/already/);
+ assert.throws(()=>addTemplateFurniture(doc,1,{...item,templateId:'unknown'},()=> 'another'),/template/);
+ const top=generated.find(z=>z.templateSlot==='top')!;
+ const linked=applySpatialEdit(next,2,{kind:'zone',zone:{...top,name:'My top',locationId:'drawer',position:{x:999,y:999,z:999}}});
+ assert.deepEqual(linked.zones.find(z=>z.id===top.id)?.position,top.position);
+ const resized=updateTemplateFurniture(linked,3,{...item,dimensions:{width:0.8,depth:0.6,height:1.2}});
+ const newTop=resized.zones.find(z=>z.id===top.id)!;
+ assert.equal(newTop.id,top.id);assert.equal(newTop.name,'My top');assert.equal(newTop.locationId,'drawer');assert.equal(newTop.position.y,1.2);
+ assert.deepEqual(resized.zones[0],doc.zones[0]);
+ const transformed=editFurnitureTransform(resized,4,item.id,{position:item.position,yawDegrees:90,dimensions:{width:1,depth:1,height:2}});
+ assert.equal(transformed.zones.find(z=>z.id===top.id)?.position.y,2);
+ assert.throws(()=>updateTemplateFurniture(resized,4,{...item,templateId:'box-v1'}),/replacement/);
+ assert.throws(()=>removeVisualFurniture(resized,4,item.id),/bound/);
+ assert.throws(()=>parseSpatialDocument({...next,zones:[...next.zones,{...top,id:'dup-slot'}]},'s'),/Duplicate furniture template slot/);
+});
+test('template slots survive backup copy and keep their generated resize semantics',()=>{
+ const doc=spatialFixture(),template=furnitureTemplate('box-v1')!;
+ let seq=0;
+ const next=addTemplateFurniture(doc,1,{id:'box',roomId:'room',templateId:template.id,name:template.name,dimensions:template.dimensions,position:{x:1,y:0,z:1},yawDegrees:0},()=> 'zone-'+(++seq));
+ const copied=validateManifest(copyBackup(readBackupArchive(archive({...backupFixture(),formatVersion:3,spatialDocuments:[next]})),()=> 'copy-'+(++seq),'Me'));
+ const restored=copied.spatialDocuments![0],box=restored.furniture.find(f=>f.templateId===template.id)!;
+ const zone=restored.zones.find(z=>z.templateSlot==='inside')!;
+ assert.deepEqual(zone.anchor,{kind:'furniture',furnitureId:box.id});
+ const updated=updateTemplateFurniture(restored,1,{...box,dimensions:{...box.dimensions,height:1}});
+ assert.equal(updated.zones.find(z=>z.id===zone.id)?.position.y,0.5);
 });
