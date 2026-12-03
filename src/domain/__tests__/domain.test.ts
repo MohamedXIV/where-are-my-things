@@ -1,3 +1,5 @@
+import { parseSpatialDocument, assertSpatialBindings, resolveZoneLocation, editFurnitureTransform, removeVisualFurniture, type SpatialDocument } from '../spatialDocument';
+import { roomFootprint, furnitureFootprint, furnitureWorldPosition, zoneWorldPosition } from '../spatialGeometry';
 import { fitWindow, openInventoryWindow, focusInventoryWindow, patchInventoryWindow, windowPaintOrder } from '../inventoryWindows';
 import { createInventoryWindowStore } from '../../store/inventoryWindowStore';
 import { locationInventoryRows, openLocationPanel, preparePanelTransfer } from '../locationInventory';
@@ -628,4 +630,45 @@ test('inventory window sessions are independent and remove unavailable locations
  assert.deepEqual(one.getState().windows.map(w=>w.nodeId),['shelf']);
  one.getState().close('shelf');
  assert.equal(one.getState().windows.length,0);
+});
+
+function spatialFixture(): SpatialDocument {
+ return {schemaVersion:1,id:'layout',spaceId:'s',revision:1,name:'Home',rooms:[{id:'room',name:'Bedroom',origin:{x:4,z:2},dimensions:{width:5,depth:4,height:3}}],furniture:[{id:'desk',roomId:'room',templateId:'desk-v1',name:'Desk',position:{x:2,y:0,z:1},dimensions:{width:2,depth:1,height:1},yawDegrees:90}],zones:[{id:'zone',name:'Desk top',kind:'surface',anchor:{kind:'furniture',furnitureId:'desk'},position:{x:0.5,y:1,z:0},locationId:'drawer'}]};
+}
+test('spatial document validates schema, scope, IDs and references',()=>{
+ const doc=spatialFixture();
+ assert.deepEqual(parseSpatialDocument(doc,'s'),doc);
+ assert.throws(()=>parseSpatialDocument(doc,'other'),/workspace/);
+ assert.throws(()=>parseSpatialDocument({...doc,schemaVersion:2},'s'));
+ assert.throws(()=>parseSpatialDocument({...doc,zones:[...doc.zones,doc.zones[0]]},'s'),/Duplicate/);
+ assert.throws(()=>parseSpatialDocument({...doc,rooms:[]},'s'),/Missing room/);
+ assert.throws(()=>parseSpatialDocument({...doc,furniture:[]},'s'),/Missing spatial anchor/);
+ assert.throws(()=>parseSpatialDocument({...doc,rooms:[{...doc.rooms[0],dimensions:{width:-1,depth:2,height:3}}]},'s'));
+ assert.throws(()=>parseSpatialDocument({...doc,furniture:[{...doc.furniture[0],yawDegrees:Infinity}]},'s'));
+});
+test('2D footprints and 3D zone positions derive from the same room and yaw',()=>{
+ const doc=spatialFixture(),room=doc.rooms[0],desk=doc.furniture[0];
+ assert.deepEqual(roomFootprint(room),[{x:4,z:2},{x:9,z:2},{x:9,z:6},{x:4,z:6}]);
+ assert.deepEqual(furnitureWorldPosition(room,desk),{x:6,y:0,z:3});
+ const footprint=furnitureFootprint(room,desk);
+ assert.deepEqual(footprint.map(p=>[Math.round(p.x*10)/10,Math.round(p.z*10)/10]),[[6.5,2],[6.5,4],[5.5,4],[5.5,2]]);
+ const zone=zoneWorldPosition(doc,doc.zones[0])!;
+ assert.equal(zone.x,6);assert.equal(zone.z,3.5);assert.equal(zone.y,1);
+});
+test('visual edits preserve zone identity and inventory binding; bound removal fails closed',()=>{
+ const doc=spatialFixture(),allowed=new Set(['drawer']);
+ assert.equal(resolveZoneLocation(doc,'zone','s',allowed),'drawer');
+ assert.equal(resolveZoneLocation(doc,'zone','foreign',allowed),null);
+ assert.equal(resolveZoneLocation(doc,'zone','s',new Set()),null);
+ assert.throws(()=>assertSpatialBindings(doc,'s',new Set()),/binding/);
+ assert.doesNotThrow(()=>assertSpatialBindings(doc,'s',allowed));
+ const moved=editFurnitureTransform(doc,1,'desk',{position:{x:3,y:0,z:1},yawDegrees:0,dimensions:doc.furniture[0].dimensions});
+ assert.equal(moved.revision,2);assert.deepEqual(moved.zones,doc.zones);
+ assert.deepEqual(zoneWorldPosition(moved,moved.zones[0]),{x:7.5,y:1,z:3});
+ assert.throws(()=>editFurnitureTransform(moved,1,'desk',doc.furniture[0]),/conflict/);
+ assert.throws(()=>removeVisualFurniture(doc,1,'desk'),/bound/);
+ const unbound={...doc,zones:doc.zones.map(zone=>({...zone,locationId:null}))};
+ const removed=removeVisualFurniture(unbound,1,'desk');
+ assert.equal(removed.furniture.length,0);assert.equal(removed.zones.length,0);
+ assert.equal(doc.furniture.length,1);assert.equal(doc.zones[0].locationId,'drawer');
 });
