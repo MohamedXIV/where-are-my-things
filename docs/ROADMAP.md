@@ -17,6 +17,12 @@ The [approved product vision](APPROVED_PRODUCT_VISION.md) is the scope authority
 
 Phase 1 must work without Babylon.js. Reuse shared inventory reads, writes, quantity allocation, travel restrictions and conflict recovery. No new infrastructure or mandatory spatial setup. Older speculative feature issues remain recorded but are not part of the current implementation sequence.
 
+## Dual 2D / 3D spatial presentation
+
+User approved 2D and 3D operation on the same spatial document and inventory domain. Neither view is mandatory. Both must eventually support inspection, opening inventory panels and safe transfers, plus appropriate spatial editing controls. Prefer a simple usable 2D room/footprint view before requiring Babylon.js; 3D adds furnishing and inspection, not a competing location model. Keep window state and view selection transient and renderer-independent. Switching views must not discard open panels or pending transfer confirmation within the same authorized workspace.
+
+The current window host is an initial integration seam, not a delivered floor-plan editor or Babylon scene. Phase 2 defines shared geometry, units, validation and persistence; the renderers follow. See [INVENTORY_WINDOW_HOST.md](INVENTORY_WINDOW_HOST.md).
+
 ## Consolidation and release policy
 
 PR #38 is the cumulative alpha foundation. Do not independently merge overlapping #26–#37 after consolidation. CI at baseline 5fcfa658485c20ddbd84ba68516d9d59b60cbe22 passed type checking, domain tests and build (run 46928959841); this is not real browser/HTTP/Storage verification. Maintain the gates in [PRE_GEMINI_ALPHA.md](PRE_GEMINI_ALPHA.md). Do not store sensitive household data until release gates pass. Do not merge, deploy or modify billing without authorization.

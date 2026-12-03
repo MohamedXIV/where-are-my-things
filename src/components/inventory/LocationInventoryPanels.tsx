@@ -1,8 +1,12 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { DndContext, DragOverlay, pointerWithin, PointerSensor, useSensor, useSensors, useDraggable, useDroppable, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { DndContext, DragOverlay, pointerWithin, PointerSensor, useSensor, useSensors, useDraggable, type CollisionDetection, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
+import { useStore } from 'zustand';
+import { createInventoryWindowStore } from '../../store/inventoryWindowStore';
+import { WINDOW_HOST, windowPaintOrder } from '../../domain/inventoryWindows';
+import { InventoryWindowFrame } from './InventoryWindowFrame';
 import { Link } from 'react-router-dom';
 import type { InventoryReadModel } from '../../domain/inventoryReadModel';
-import { locationInventoryRows, openLocationPanel, canTransferPanelRow, preparePanelTransfer, type LocationInventoryItem, type PanelTransferDraft, type PanelTransferPolicy } from '../../domain/locationInventory';
+import { locationInventoryRows, canTransferPanelRow, preparePanelTransfer, type LocationInventoryItem, type PanelTransferDraft, type PanelTransferPolicy } from '../../domain/locationInventory';
 import type { SearchNode } from '../../domain/search';
 import { formatBreadcrumb } from '../../domain/containment';
 import { useAppStore } from '../../store/useAppStore';
@@ -22,10 +26,11 @@ const transferCopy = {
   ar: { move: 'نقل', target: 'الوجهة', quantity: 'الكمية المراد نقلها', confirm: 'تأكيد النقل', cancel: 'إلغاء', unavailable: 'النقل غير متاح. حدّث البيانات أو اختر المقتنى من جديد.', drag: 'اسحب أو اختر الوجهة' },
 } as const;
 
-function DropPanel({ id, disabled, children, label }: { id: string; disabled: boolean; children: ReactNode; label: string }) {
-  const { setNodeRef, isOver } = useDroppable({ id, disabled });
-  return <article ref={setNodeRef} aria-label={label} className={'rounded-xl border bg-surface-subtle p-3 space-y-3 min-w-0 ' + (isOver ? 'border-accent ring-2 ring-accent' : 'border-border-hairline')}>{children}</article>;
-}
+// Overlapping windows must resolve to the top painted target, even if it is protected.
+const topmostPanel: CollisionDetection = args => pointerWithin(args).sort((a, b) => {
+  const z = (id: typeof a.id) => Number(args.droppableContainers.find(container => container.id === id)?.data.current?.zIndex ?? 0);
+  return z(b.id) - z(a.id);
+});
 
 function MoveHandle({ draft, disabled, label, accessibleName, onChoose }: { draft: PanelTransferDraft; disabled: boolean; label: string; accessibleName: string; onChoose: () => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: JSON.stringify([draft.itemId, draft.allocationId]), data: { draft }, disabled });
@@ -43,10 +48,12 @@ interface Props<T extends LocationInventoryItem & { isContainer: boolean }, N ex
   model: InventoryReadModel<T, N>;
   renderPhoto: (item: T, name: string) => ReactNode;
   transfer?: TransferConfig;
+  /** Renderer slot is not authoritative: open a location by its existing inventory ID. */
+  renderWorkspace?: (openLocation: (nodeId: string) => void) => ReactNode;
 }
 
 /** Scope changes must remount this component. Transfers are optional and use the existing writer. */
-export function LocationInventoryPanels<T extends LocationInventoryItem & { isContainer: boolean }, N extends SearchNode>({ model, renderPhoto, transfer }: Props<T, N>) {
+export function LocationInventoryPanels<T extends LocationInventoryItem & { isContainer: boolean }, N extends SearchNode>({ model, renderPhoto, transfer, renderWorkspace }: Props<T, N>) {
   const language = useAppStore(s => s.language);
   const t = copy[language];
   const m = transferCopy[language];
@@ -57,10 +64,37 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
   const [saving, setSaving] = useState(false);
   const writeLock = useRef(false);
   const [selected, setSelected] = useState('');
-  const [open, setOpen] = useState<string[]>([]);
-  const [views, setViews] = useState<Record<string, View>>({});
-  const visible = open.filter(id => model.nodesMap.has(id));
-  const available = model.nodes.filter(node => !visible.includes(node.id));
+  const [store] = useState(createInventoryWindowStore);
+  const session = useStore(store);
+  const [preferFloating, setPreferFloating] = useState(true);
+  const [hostWidth, setHostWidth] = useState(0);
+  const host = useRef<HTMLDivElement>(null);
+  const allowed = useMemo(()=>new Set(model.nodesMap.keys()),[model.nodesMap]);
+  useEffect(()=>session.retain(allowed),[allowed,session.retain]);
+  useEffect(()=>{
+    const element = host.current;
+    if (!element) return;
+    const measure = () => setHostWidth(Math.floor(element.clientWidth));
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize',measure);
+      return ()=>window.removeEventListener('resize',measure);
+    }
+    const observer=new ResizeObserver(measure);
+    observer.observe(element);
+    return ()=>observer.disconnect();
+  },[]);
+  const desktop = hostWidth >= WINDOW_HOST.minDesktopWidth;
+  const floating = desktop && preferFloating;
+  const bounds = {width: desktop ? hostWidth : WINDOW_HOST.minDesktopWidth, height: WINDOW_HOST.desktopHeight};
+  const openWindows = session.windows.filter(w=>allowed.has(w.nodeId));
+  const visible = openWindows.filter(w=>!w.minimized).map(w=>w.nodeId);
+  const paintOrder = windowPaintOrder(openWindows);
+  // Stable DOM order avoids moving a captured pointer target on focus.
+  const displayed = openWindows.filter(w=>!w.minimized).sort((a,b)=>a.nodeId.localeCompare(b.nodeId));
+  const available = model.nodes;
+  const openLocation = (id: string) => session.open(id, allowed, bounds);
+  const ui = language==='ar' ? { floating:'نوافذ عائمة', docked:'نوافذ مرتبة', restore:'استعادة', close:'إغلاق' } : { floating:'Floating windows', docked:'Docked panels', restore:'Restore', close:'Close' };
   const nameOf = (item: T) => language === 'ar' ? item.nameAr || item.name : item.name;
   const breadcrumb = (id: string) => formatBreadcrumb(id, model.nodesMap, language);
   const candidate = available.some(node => node.id === selected) ? selected : '';
@@ -93,7 +127,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
     finally { writeLock.current = false; setSaving(false); }
   }
 
-  return <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={handleDragStart} onDragCancel={()=>setDragLabel(null)} onDragEnd={handleDrop}><section className="rounded-2xl border border-border-hairline bg-surface p-3 space-y-3" aria-label={t.title}>
+  return <DndContext sensors={sensors} collisionDetection={topmostPanel} onDragStart={handleDragStart} onDragCancel={()=>setDragLabel(null)} onDragEnd={handleDrop}><section className="rounded-2xl border border-border-hairline bg-surface p-3 space-y-3" aria-label={t.title}>
     <div>
       <h2 className="font-semibold">{t.title}</h2>
       <p className="text-sm text-ink-muted">{t.hint}</p>
@@ -104,10 +138,20 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
         {available.map(node => <option key={node.id} value={node.id}>{breadcrumb(node.id)}</option>)}
       </Select>
       <Button type="button" disabled={!candidate} onClick={() => {
-        setOpen(ids => openLocationPanel(ids.filter(id => model.nodesMap.has(id)), candidate, model.nodesMap));
+        openLocation(candidate);
         setSelected('');
       }}>{t.open}</Button>
     </div>
+    {desktop && <div className="flex gap-1">
+      <Button type="button" size="sm" variant={floating?'primary':'outline'} aria-pressed={floating} onClick={()=>setPreferFloating(true)}>{ui.floating}</Button>
+      <Button type="button" size="sm" variant={!floating?'primary':'outline'} aria-pressed={!floating} onClick={()=>setPreferFloating(false)}>{ui.docked}</Button>
+    </div>}
+    {openWindows.some(w=>w.minimized) && <div className="flex flex-wrap gap-2">
+      {openWindows.filter(w=>w.minimized).map(w=><div className="flex gap-1 items-center" key={w.nodeId}>
+        <Button type="button" size="sm" variant="outline" onClick={()=>openLocation(w.nodeId)}>{ui.restore}: {breadcrumb(w.nodeId)}</Button>
+        <Button type="button" size="sm" variant="ghost" aria-label={ui.close + ': ' + breadcrumb(w.nodeId)} onClick={()=>session.close(w.nodeId)}>×</Button>
+      </div>)}
+    </div>}
     {draft && <form onSubmit={submitTransfer} className="rounded-xl border border-accent bg-surface p-3 space-y-2">
       <p className="font-semibold">{m.move}: {currentRow ? nameOf(currentRow.item) : draft.itemId} · {breadcrumb(draft.sourceNodeId)}</p>
       <Select aria-label={m.target} value={targets.includes(draft.destinationNodeId) ? draft.destinationNodeId : ''} disabled={saving} onChange={e => setDraft({...draft, destinationNodeId: e.target.value})}>
@@ -121,20 +165,15 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
         <Button type="button" variant="outline" disabled={saving} onClick={() => setDraft(null)}>{m.cancel}</Button>
       </div>
     </form>}
-    <div className="grid gap-3 lg:grid-cols-2">
-      {visible.map(id => {
+    <div ref={host} className={floating?'relative isolate overflow-hidden rounded-xl bg-surface-subtle':'grid gap-3 lg:grid-cols-2'} style={floating && (displayed.length || renderWorkspace) ? {height:bounds.height} : undefined}>
+      {renderWorkspace && <div className={floating?'absolute inset-0':'lg:col-span-2'}>{renderWorkspace(openLocation)}</div>}
+      {displayed.map(w => {
+        const id = w.nodeId;
         const rows = locationInventoryRows(model, id);
-        const view = views[id] ?? 'grid';
-        return <DropPanel key={id} id={id} label={breadcrumb(id)} disabled={transferDisabled || !!transfer?.policy.blockedNodeIds.has(id)}>
-          <header className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-semibold text-sm break-words">{breadcrumb(id)}</h3>
-            <Button type="button" size="sm" variant="outline" aria-label={t.close + ' ' + breadcrumb(id)} onClick={() => {
-              setOpen(ids => ids.filter(value => value !== id));
-              setViews(previous => { const next = {...previous}; delete next[id]; return next; });
-            }}>{t.close}</Button>
-          </header>
+        const view = w.view;
+        return <InventoryWindowFrame key={id} window={w} bounds={bounds} floating={floating} zIndex={paintOrder.findIndex(entry=>entry.nodeId===id)+1} label={breadcrumb(id)} language={language} disabled={transferDisabled} onFocus={()=>session.focus(id)} onClose={()=>session.close(id)} onPatch={patch=>session.patch(id,patch,bounds)}>
           <div className="flex flex-wrap gap-1">
-            {(['grid', 'compact', 'list'] as const).map(mode => <Button key={mode} type="button" size="sm" variant={view === mode ? 'primary' : 'ghost'} aria-pressed={view === mode} onClick={() => setViews(previous => ({...previous, [id]: mode}))}>{t[mode]}</Button>)}
+            {(['grid', 'compact', 'list'] as const).map(mode => <Button key={mode} type="button" size="sm" variant={view === mode ? 'primary' : 'ghost'} aria-pressed={view === mode} onClick={() => session.patch(id,{view:mode},bounds)}>{t[mode]}</Button>)}
           </div>
           {!rows.length ? <p className="text-sm text-ink-muted">{t.empty}</p> : <div className={layouts[view]}>
             {rows.map(({item, allocation}) => {
@@ -152,7 +191,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
               </div>;
             })}
           </div>}
-        </DropPanel>;
+        </InventoryWindowFrame>;
       })}
     </div>
   </section><DragOverlay>{dragLabel && <div className="rounded-lg bg-surface border border-accent px-3 py-2 shadow-lg text-sm text-ink">{dragLabel}</div>}</DragOverlay></DndContext>;
