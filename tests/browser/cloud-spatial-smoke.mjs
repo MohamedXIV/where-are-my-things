@@ -44,7 +44,7 @@ async function open(u){
  await page.goto(base.origin+'/locations');
  await page.locator('#desktop-space-select').selectOption(space);
  await ready(page);
- await page.getByText('Browser drawer',{exact:true}).first().waitFor();
+ await page.locator('strong').filter({hasText:/^Browser drawer$/}).waitFor();
  return {context,page};
 }
 async function revision(n){
@@ -96,7 +96,7 @@ try{
  console.log('PASS: viewer search, exact storage panel, WebGL and renderer switch');
  await v.locator('#desktop-space-select').selectOption({index:0});
  await ready(v);
- await v.getByText('Browser drawer',{exact:true}).first().waitFor({state:'detached'});
+ await v.locator('strong').filter({hasText:/^Browser drawer$/}).waitFor({state:'detached'});
  assert.equal(await v.getByText(/Located belonging:.*Browser passport/).count(),0);
  assert.equal(await v.locator('svg[aria-label="2D floor plan"]').count(),0);
  console.log('PASS: workspace switch clears previous layout, search intent and inventory window');
