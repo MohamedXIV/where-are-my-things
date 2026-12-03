@@ -1,5 +1,5 @@
 import { furnitureParts, FURNITURE_COLORS } from './furnitureCatalog';
-import { furnitureWorldPosition, rotateGround, zoneWorldPosition } from './spatialGeometry';
+import { furnitureWorldPosition, rotateGround, zoneWorldPosition, spatialGeometryIndex } from './spatialGeometry';
 import type { SpatialDocument, SpatialPoint } from './spatialDocument';
 
 import {resolveSpatialFocus, spatialFocusSlice, type SpatialFocus} from './spatialFocus';
@@ -24,8 +24,9 @@ export function projectSpatialRoom(doc:SpatialDocument,roomId:string){
    return {id:JSON.stringify([item.id,part.key]),furnitureId:item.id,position,size:part.size,yawRadians:babylonYawRadians(item.yawDegrees),color:FURNITURE_COLORS[part.color]};
   });
  });
+ const index=spatialGeometryIndex(doc);
  const zones=doc.zones.filter(z=>z.anchor.kind==='room'?z.anchor.roomId===roomId:furnitureIds.has(z.anchor.furnitureId)).flatMap(zone=>{
-  const position=zoneWorldPosition(doc,zone);
+  const position=zoneWorldPosition(doc,zone,index);
   return position?[{id:zone.id,name:zone.name,nameAr:zone.nameAr,locationId:zone.locationId,position}]:[];
  });
  return {room,parts,zones,overBudget:parts.length>ROOM_RENDER_LIMITS.parts||zones.length>ROOM_RENDER_LIMITS.zones};
