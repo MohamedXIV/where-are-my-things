@@ -107,7 +107,7 @@ export function SpatialWorkspace<T extends WorkspaceItem,N extends SearchNode>({
    <Button type="button" size="sm" variant="outline" onClick={()=>setDismissedKey(searchRequestKey)}>{searchCopy.clear}</Button>
   </div>}
   {doc&&build&&canEdit&&<SpatialBuildControls key={doc.id} document={doc} nodes={model.nodes} language={language} save={save}/>}
-  <LocationInventoryPanels model={model} reveal={target&&searchRequestKey?{key:searchRequestKey,nodeId:target.request.nodeId,itemId:target.request.itemId}:undefined} transfer={{...transfer,disabled:transfer.disabled||build||!canEdit}} renderPhoto={renderPhoto}
+  <LocationInventoryPanels model={model} reveal={target&&searchRequestKey?{key:searchRequestKey,nodeId:target.request.nodeId,itemId:target.request.itemId}:undefined} transfer={{...transfer,disabled:transfer.disabled||(build&&canEdit)}} renderPhoto={renderPhoto}
     renderWorkspace={doc&&show?(openLocation)=>renderer==='3d'&&doc.rooms.length>0?<SpatialRendererBoundary language={language} onFallback={fallback}><Suspense fallback={<p role="status" className="p-4 text-sm text-ink-muted">{viewCopy.loading}</p>}><SpatialRoom3D document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build||!canEdit} onFallback={fallback}/></Suspense></SpatialRendererBoundary>:<SpatialFloorPlan document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build}/>:undefined}/>
  </div>;
 }
