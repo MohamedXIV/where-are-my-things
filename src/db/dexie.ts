@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import type { SpatialDocument } from '../domain/spatialDocument';
 import {demoAssets} from './demoAssets';
 import {
   applyAllocationMove,
@@ -43,6 +44,7 @@ export class AynAshyaiDatabase extends Dexie {
   trips!: Table<Trip, string>;
   packingTemplates!: Table<PackingTemplate, string>;
   syncOutbox!: Table<SyncOperation, string>;
+  spatialDocuments!: Table<SpatialDocument, string>;
 
   constructor() {
     super('AynAshyaiOfflineDB');
@@ -55,6 +57,7 @@ export class AynAshyaiDatabase extends Dexie {
       packingTemplates: 'id, spaceId, createdAt',
       syncOutbox: 'operationId, spaceId, status, createdAt',
     });
+    this.version(2).stores({ spatialDocuments: 'id, &spaceId' });
   }
 }
 
