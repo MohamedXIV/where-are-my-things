@@ -1,0 +1,9 @@
+# Visual search — local alpha
+
+Refs #44, #43. Local Search results now expose one action per exact stored location and linked spatial zone, showing the breadcrumb and quantity. Multiple zones linked to the same location are alternative views of the same quantity, not additional stock. For unlinked locations the action opens the ordinary inventory panel. Unknown/lent allocations do not get invented coordinates.
+
+A navigation request contains scoped item, location and optional zone IDs in React Router state, not names or item contents in URL parameters. Locations re-resolves the request against the current local inventory and layout before opening a panel. Cross-scope or missing/deleted/moved allocations fail closed. If a marker is missing/rebound but the exact allocation is still current, open the ordinary panel without visual emphasis. A request opens its panel once, after host sizing, without reopening after manual close. It focuses the room or furniture, highlights the authorized zone in SVG/Babylon, emphasizes the item rows in the requested panel, and can be dismissed. Existing windows stay mounted during renderer switching. Highlight is presentation-only and does not change allocations or movement history.
+
+The exact location is not inferred from ancestor containers; a nested unlinked location opens its own panel. Search navigation from another page creates a new route-local window session. Default is 2D on entering Locations; switch to 3D to retain the target focus/emphasis. No forced rendering or automatic inventory moves. No cloud spatial persistence or AI/Gemini changes.
+
+Tests cover duplicate zone aliases, quantity allocations, absent layouts, malformed/foreign requests, moved/deleted items and revoked markers, plus Babylon NullEngine emphasis. Real browser navigation, scroll, focus, touch, WebGL and multi-tab stale-data timing are still pending. No new dependency or database migration.
