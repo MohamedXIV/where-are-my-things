@@ -66,7 +66,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem, N exten
             }}>{t.close}</Button>
           </header>
           <div className="flex flex-wrap gap-1">
-            {(['grid', 'compact', 'list'] as const).map(mode => <Button key={mode} type="button" size="sm" variant={view === mode ? 'default' : 'ghost'} aria-pressed={view === mode} onClick={() => setViews(previous => ({...previous, [id]: mode}))}>{t[mode]}</Button>)}
+            {(['grid', 'compact', 'list'] as const).map(mode => <Button key={mode} type="button" size="sm" variant={view === mode ? 'primary' : 'ghost'} aria-pressed={view === mode} onClick={() => setViews(previous => ({...previous, [id]: mode}))}>{t[mode]}</Button>)}
           </div>
           {!rows.length ? <p className="text-sm text-ink-muted">{t.empty}</p> : <div className={layouts[view]}>
             {rows.map(({item, allocation}) => <Link key={JSON.stringify([item.id, allocation.id])} to={'/items/' + item.id} className={'rounded-lg border border-border-hairline bg-surface p-2 min-w-0 ' + (view === 'list' ? 'flex items-center gap-2' : 'block')}>
