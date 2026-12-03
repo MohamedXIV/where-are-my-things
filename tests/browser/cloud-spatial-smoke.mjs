@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {join} from 'node:path';
+
+const {chromium}=createRequire(join(process.env.SMOKE_NODE_MODULES,'package.json'))('playwright');
+const api=new URL(process.env.SPATIAL_TEST_URL);
+const base=new URL(process.env.SMOKE_BASE_URL??'http://127.0.0.1:4173');
+assert.equal(api.origin,'http://127.0.0.1:54321');
+assert.equal(base.origin,'http://127.0.0.1:4173');
+const anon=process.env.SPATIAL_TEST_ANON_KEY,service=process.env.SPATIAL_TEST_SERVICE_KEY;
+assert.ok(anon&&service);
+async function request(path,body,token,key=anon){
+ const r=await fetch(new URL(path,api),{method:'POST',headers:{apikey:key,...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+ const data=await r.json();assert.ok(r.ok,path+' HTTP '+r.status+' '+(data?.code??''));return data;
+}
+async function user(role){
+ const email='browser-'+role+'-'+randomUUID()+'@example.com',password=randomUUID()+'!Aa9';
+ await request('/auth/v1/admin/users',{email,password,email_confirm:true},service,service);
+ const session=await request('/auth/v1/token?grant_type=password',{email,password});
+ return {id:session.user.id,email,session:{...session,expires_at:Math.floor(Date.now()/1000)+session.expires_in}};
+}
+const rpc=(u,name,args)=>request('/rest/v1/rpc/'+name,args,u.session.access_token);
+const args=(u,space)=>({p_actor_id:u.id,p_space_id:space});
+const owner=await user('owner'),editor=await user('editor'),viewer=await user('viewer');
+const space=await rpc(owner,'create_family_space',{p_name:'Browser smoke family'});
+for(const [u,role] of [[editor,'editor'],[viewer,'viewer']]){
+ const invite=await rpc(owner,'create_space_invite',{p_space_id:space,p_email:u.email,p_role:role});
+ await rpc(u,'accept_space_invite',{p_token:invite.token});
+}
+const node=randomUUID(),item=randomUUID();
+for(const [id,kind,name,parent] of [[node,'node','Browser drawer',null],[item,'item','Browser passport',node]]){
+ await rpc(owner,'inventory_create',{...args(owner,space),p_operation_id:randomUUID(),p_entity_id:id,p_kind:kind,p_name:name,p_node_id:parent,p_quantity:1});
+}
+const read=()=>rpc(owner,'read_spatial_document',args(owner,space));
+const browser=await chromium.launch({headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const errors=[];
+const button=(p,name)=>p.getByRole('button',{name,exact:true});
+const ready=p=>p.getByText('Shared layout — server-acknowledged saves.',{exact:true}).waitFor();
+async function open(u){
+ const context=await browser.newContext({locale:'en-US',viewport:{width:1440,height:960},serviceWorkers:'block',
+ storageState:{cookies:[],origins:[{origin:base.origin,localStorage:[{name:'sb-'+api.hostname.split('.')[0]+'-auth-token',value:JSON.stringify(u.session)}]}]}});
+ const page=await context.newPage();page.setDefaultTimeout(25000);page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(base.origin+'/locations');
+ await page.locator('#desktop-space-select').selectOption(space);
+ await ready(page);
+ await page.getByText('Browser drawer',{exact:true}).first().waitFor();
+ return {context,page};
+}
+async function revision(n){
+ for(let i=0;i<50;i++){const doc=await read();if(doc?.revision===n)return doc;await new Promise(r=>setTimeout(r,100));}
+ throw Error('Expected server revision '+n);
+}
+try{
+ const a=await open(owner),p=a.page;
+ await button(p,'Create layout').click();await revision(1);
+ await button(p,'Add Room').click();await p.locator('input[name="name"]').fill('Browser bedroom');
+ await button(p,'Save').click();await revision(2);
+ await p.getByLabel('Furniture template').selectOption('nightstand-v1');
+ await button(p,'Add Furniture').click();await p.locator('input[name="name"]').fill('Browser nightstand');
+ await button(p,'Save').click();let doc=await revision(3);
+ const furniture=doc.furniture[0],zone=doc.zones.find(z=>z.templateSlot==='drawer-1');
+ assert.ok(zone);
+ await p.getByLabel('Edit',{exact:true}).selectOption(zone.id);await button(p,'Edit').click();
+ await p.locator('select[name="locationId"]').selectOption(node);await button(p,'Save').click();
+ doc=await revision(4);assert.equal(doc.zones.find(z=>z.id===zone.id).locationId,node);
+ console.log('PASS: owner created and bound cloud layout through production UI');
+ const b=await open(editor),q=b.page;
+ await button(q,'Build mode').click();await q.getByLabel('Edit',{exact:true}).selectOption(furniture.id);await button(q,'Edit').click();
+ await q.locator('input[name="yaw"]').fill('30');
+ await button(q,'Save').click();doc=await revision(5);assert.equal(doc.furniture[0].yawDegrees,30);
+ await button(p,'Refresh layout').click();await ready(p);
+ await p.getByLabel('Edit',{exact:true}).selectOption(furniture.id);await button(p,'Edit').click();
+ assert.equal(await p.locator('input[name="yaw"]').inputValue(),'30');
+ // Force a competing acknowledged server revision without replacing the open browser draft.
+ await rpc(editor,'save_spatial_document',{...args(editor,space),p_expected_revision:5,p_document:{...doc,revision:6,name:'Competing edit'}});
+ await p.locator('input[name="yaw"]').fill('60');await button(p,'Save').click();
+ await p.getByText('Layout changed. Reopen the editor.',{exact:true}).waitFor();
+ assert.equal(await button(p,'Save').isEnabled(),false);assert.equal((await read()).revision,6);
+ await button(p,'Cancel').click();
+ console.log('PASS: second account edit, pull refresh and stale draft conflict protection');
+ const c=await open(viewer),v=c.page;
+ assert.equal(await button(v,'Build mode').count(),0);
+ await v.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Search',exact:true}).click();
+ await v.getByRole('searchbox').fill('passport');
+ await v.getByRole('link',{name:/Show on layout:.*Browser drawer/}).click();
+ await v.getByText(/Located belonging:.*Browser passport/).waitFor();
+ const panel=v.getByRole('region',{name:'Inventory panels'}).getByRole('article',{name:/Browser drawer/});
+ await panel.getByText(/Browser passport/).waitFor();
+ assert.ok(await panel.locator('.ring-accent').count());
+ await button(v,'3D').click();
+ await v.locator('canvas[aria-label="3D workspace"]').scrollIntoViewIfNeeded();
+ await v.locator('canvas[data-render-state="ready"]').waitFor();
+ await panel.waitFor();await button(v,'2D').click();await panel.waitFor();
+ assert.equal(await button(v,'Build mode').count(),0);
+ console.log('PASS: viewer search, exact storage panel, WebGL and renderer switch');
+ await v.locator('#desktop-space-select').selectOption({index:0});
+ await ready(v);
+ await v.getByText('Browser drawer',{exact:true}).first().waitFor({state:'detached'});
+ assert.equal(await v.getByText(/Located belonging:.*Browser passport/).count(),0);
+ assert.equal(await v.locator('svg[aria-label="2D floor plan"]').count(),0);
+ console.log('PASS: workspace switch clears previous layout, search intent and inventory window');
+ assert.deepEqual(errors,[]);
+}finally{await browser.close();}
