@@ -1,3 +1,6 @@
+import { APARTMENT_FOCUS, spatialFocusSlice, resolveSpatialFocus } from '../spatialFocus';
+import { projectSpatialView } from '../spatialRoomProjection';
+import { createBabylonSpatialScene } from '../../components/spatial/babylonRoomScene';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { projectSpatialRoom, babylonYawRadians } from '../spatialRoomProjection';
@@ -823,4 +826,59 @@ test('Babylon NullEngine room scene creates meshes and respects authorized marke
   }finally{hidden.scene.dispose();}
   assert.throws(()=>createBabylonRoomScene(engine,{...projection,overBudget:true},new Set()),/budget/);
  }finally{engine.dispose();}
+});
+
+function apartmentFixture():SpatialDocument{
+ const doc=spatialFixture();
+ return parseSpatialDocument({...doc,rooms:[...doc.rooms,{id:'hall',name:'Hall',kind:'corridor',origin:{x:9,z:2},dimensions:{width:2,depth:4,height:3}}],
+ furniture:[...doc.furniture,{...doc.furniture[0],id:'hall-box',roomId:'hall',templateId:'box-v1',position:{x:1,y:0,z:1}}],
+ zones:[...doc.zones,{id:'hall-zone',name:'Hall storage',kind:'ground',anchor:{kind:'room',roomId:'hall'},position:{x:1,y:0,z:2},locationId:null}]},'s');
+}
+test('apartment, room and object focus are renderer-only, preserve world coordinates, and recover missing focus',()=>{
+ const doc=apartmentFixture();
+ const apartment=projectSpatialView(doc,APARTMENT_FOCUS)!;
+ assert.equal(apartment.rooms.length,2);assert.equal(apartment.zones.length,2);
+ assert.equal(apartment.bounds.maxX,11);
+ const room=projectSpatialView(doc,{kind:'room',roomId:'room'})!;
+ const object=projectSpatialView(doc,{kind:'object',furnitureId:'desk'})!;
+ assert.equal(room.rooms.length,1);assert.equal(room.zones.length,1);
+ assert.equal(object.rooms.length,0);assert.equal(object.parts.length,room.parts.length);
+ assert.deepEqual(object.zones,room.zones);assert.deepEqual(object.parts,room.parts);
+ assert.ok(object.bounds.maxX-object.bounds.minX<apartment.bounds.maxX-apartment.bounds.minX);
+ assert.equal(spatialFocusSlice(doc,{kind:'object',furnitureId:'desk'}).furniture.length,1);
+ assert.equal(doc.furniture.length,2);assert.equal(doc.revision,1);
+ assert.deepEqual(resolveSpatialFocus(doc,{kind:'room',roomId:'missing'}),APARTMENT_FOCUS);
+ assert.deepEqual(resolveSpatialFocus(doc,{kind:'object',furnitureId:'missing'}),APARTMENT_FOCUS);
+});
+test('Babylon apartment and object views create correct floors and isolate zone markers',()=>{
+ const engine=new NullEngine();
+ try{
+  const doc=apartmentFixture(),apartment=projectSpatialView(doc,APARTMENT_FOCUS)!;
+  const a=createBabylonSpatialScene(engine,apartment,new Set(['drawer']));
+  try{
+   assert.equal(a.roomMeshes.get('floor:hall'),'hall');
+   assert.equal(a.roomMeshes.get('floor:room'),'room');
+   assert.equal(a.scene.getMeshById('floor:hall')?.isPickable,true);
+   assert.equal(a.markerLocations.get('zone:zone'),'drawer');
+   assert.equal(a.markerLocations.has('zone:hall-zone'),false);
+   a.scene.render();
+  }finally{a.scene.dispose();}
+  const object=projectSpatialView(doc,{kind:'object',furnitureId:'desk'})!;
+  const b=createBabylonSpatialScene(engine,object,new Set(['drawer']));
+  try{
+   assert.equal(b.roomMeshes.size,0);
+   assert.equal(b.scene.getMeshById('floor:hall'),null);
+   assert.equal(b.scene.getMeshById('zone:hall-zone'),null);
+   assert.equal(b.markerLocations.get('zone:zone'),'drawer');
+   b.scene.render();
+  }finally{b.scene.dispose();}
+ }finally{engine.dispose();}
+});
+test('rectangular corridor metadata survives version 3 backup restoration',()=>{
+ const doc=apartmentFixture();
+ const backup=readBackupArchive(archive({...backupFixture(),formatVersion:3,spatialDocuments:[doc]}));
+ let i=0;
+ const restored=validateManifest(copyBackup(backup,()=> 'apartment-copy-'+(++i),'Me'));
+ assert.equal(restored.spatialDocuments?.[0].rooms.find(r=>r.name==='Hall')?.kind,'corridor');
+ assert.equal(restored.spatialDocuments?.[0].rooms[0].kind,undefined);
 });
