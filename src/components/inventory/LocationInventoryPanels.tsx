@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { DndContext, PointerSensor, useSensor, useSensors, useDraggable, useDroppable, type DragEndEvent } from '@dnd-kit/core';
+import { DndContext, DragOverlay, pointerWithin, PointerSensor, useSensor, useSensors, useDraggable, useDroppable, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { Link } from 'react-router-dom';
 import type { InventoryReadModel } from '../../domain/inventoryReadModel';
 import { locationInventoryRows, openLocationPanel, canTransferPanelRow, preparePanelTransfer, type LocationInventoryItem, type PanelTransferDraft, type PanelTransferPolicy } from '../../domain/locationInventory';
@@ -27,9 +27,9 @@ function DropPanel({ id, disabled, children, label }: { id: string; disabled: bo
   return <article ref={setNodeRef} aria-label={label} className={'rounded-xl border bg-surface-subtle p-3 space-y-3 min-w-0 ' + (isOver ? 'border-accent ring-2 ring-accent' : 'border-border-hairline')}>{children}</article>;
 }
 
-function MoveHandle({ draft, disabled, label, onChoose }: { draft: PanelTransferDraft; disabled: boolean; label: string; onChoose: () => void }) {
+function MoveHandle({ draft, disabled, label, accessibleName, onChoose }: { draft: PanelTransferDraft; disabled: boolean; label: string; accessibleName: string; onChoose: () => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: JSON.stringify([draft.itemId, draft.allocationId]), data: { draft }, disabled });
-  return <button ref={setNodeRef} type="button" {...attributes} {...listeners} disabled={disabled} onClick={onChoose} aria-label={label} className={'mt-1 min-h-10 w-full rounded-lg border border-border-hairline text-xs touch-none ' + (isDragging ? 'opacity-50' : 'cursor-grab')}>{label}</button>;
+  return <button ref={setNodeRef} type="button" {...attributes} {...listeners} disabled={disabled} onClick={onChoose} aria-label={accessibleName} className={'mt-1 min-h-10 w-full rounded-lg border border-border-hairline text-xs touch-none ' + (isDragging ? 'opacity-50' : 'cursor-grab')}>{label}</button>;
 }
 
 type View = 'grid' | 'list' | 'compact';
@@ -52,6 +52,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
   const m = transferCopy[language];
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: DRAG_ACTIVATION_DISTANCE } }));
   const [draft, setDraft] = useState<PanelTransferDraft | null>(null);
+  const [dragLabel, setDragLabel] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
   const writeLock = useRef(false);
@@ -67,9 +68,15 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
   const transferDisabled = !transfer || transfer.disabled || saving;
   const targets = draft ? visible.filter(id => id !== draft.sourceNodeId && !transfer?.policy.blockedNodeIds.has(id)) : [];
   const currentRow = draft ? locationInventoryRows(model, draft.sourceNodeId).find(r => r.item.id === draft.itemId && r.allocation.id === draft.allocationId) : undefined;
-  const draftValid = !!draft && !!currentRow && currentRow.item.version === draft.version && targets.includes(draft.destinationNodeId);
+  const draftValid = !!draft && !!currentRow && !!transfer && draft.scope === model.scope && visible.includes(draft.sourceNodeId) && currentRow.item.version === draft.version && canTransferPanelRow(currentRow.item, draft.sourceNodeId, transfer.policy) && targets.includes(draft.destinationNodeId) && Number.isInteger(draft.quantity) && draft.quantity >= 1 && draft.quantity <= currentRow.allocation.quantity;
   const chooseTransfer = (next: PanelTransferDraft) => { if (!transferDisabled) { setDraft(next); setError(false); } };
+  function handleDragStart(event: DragStartEvent) {
+    const source = event.active.data.current?.draft as PanelTransferDraft | undefined;
+    const item = source && model.items.find(i => i.id === source.itemId);
+    setDragLabel(item && source ? nameOf(item) + ' ×' + source.quantity : null);
+  }
   function handleDrop(event: DragEndEvent) {
+    setDragLabel(null);
     const source = event.active.data.current?.draft as PanelTransferDraft | undefined;
     if (!source || !event.over || typeof event.over.id !== 'string' || source.sourceNodeId === event.over.id || !visible.includes(event.over.id)) return;
     if (!transfer || transfer.policy.blockedNodeIds.has(event.over.id)) return;
@@ -86,7 +93,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
     finally { writeLock.current = false; setSaving(false); }
   }
 
-  return <DndContext sensors={sensors} onDragEnd={handleDrop}><section className="rounded-2xl border border-border-hairline bg-surface p-3 space-y-3" aria-label={t.title}>
+  return <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={handleDragStart} onDragCancel={()=>setDragLabel(null)} onDragEnd={handleDrop}><section className="rounded-2xl border border-border-hairline bg-surface p-3 space-y-3" aria-label={t.title}>
     <div>
       <h2 className="font-semibold">{t.title}</h2>
       <p className="text-sm text-ink-muted">{t.hint}</p>
@@ -141,12 +148,12 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
                 <p className="tabular-nums text-ink-muted">×{allocation.quantity}</p>
               </div>
               </Link>
-              {movable && <MoveHandle draft={source} disabled={transferDisabled} label={m.drag} onChoose={() => chooseTransfer(source)}/>}
+              {movable && <MoveHandle draft={source} disabled={transferDisabled} label={m.move} accessibleName={m.drag + ': ' + nameOf(item)} onChoose={() => chooseTransfer(source)}/>}
               </div>;
             })}
           </div>}
         </DropPanel>;
       })}
     </div>
-  </section></DndContext>;
+  </section><DragOverlay>{dragLabel && <div className="rounded-lg bg-surface border border-accent px-3 py-2 shadow-lg text-sm text-ink">{dragLabel}</div>}</DragOverlay></DndContext>;
 }
