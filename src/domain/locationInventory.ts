@@ -61,7 +61,7 @@ export function preparePanelTransfer<T extends LocationInventoryItem & { isConta
   if (!row || row.item.version !== draft.version) throw new Error('Belonging changed; choose it again');
   if(row.item.isContainer){
     const container=validateContainerDraft(model,row.item,draft,policy);
-    return {...prepareMove(row.item,{sourceId:row.allocation.id,state:'stored',nodeId:draft.destinationNodeId,borrower:'',quantity:1,note:''},model.nodes),container};
+    return {...prepareMove(row.item,{sourceId:row.allocation.id,state:'stored',nodeId:draft.destinationNodeId,borrower:'',quantity:1,note:''},model.nodes),container,containerAllocationId:row.allocation.id};
   }
   if (draft.container || !canTransferPanelRow(row.item, draft.sourceNodeId, policy) || policy.blockedNodeIds.has(draft.destinationNodeId)) {
     throw new Error('Use the dedicated packing or container workflow');
