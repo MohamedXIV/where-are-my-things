@@ -51,7 +51,7 @@ export interface WorldDropConfig {
 }
 function WorldDropSurface({id,enabled,children,floating}:{id:string;enabled:boolean;children:ReactNode;floating:boolean}){
  const {setNodeRef,isOver}=useDroppable({id,disabled:!enabled,data:{world:true}});
- return <div ref={setNodeRef} className={(floating?'absolute inset-0':'lg:col-span-2')+(isOver?' outline outline-2 outline-accent outline-offset-[-2px]':'')}>{children}</div>;
+ return <div ref={setNodeRef} data-world-drop-surface={enabled?'enabled':'disabled'} data-world-drop-over={isOver?'true':'false'} className={(floating?'absolute inset-0':'lg:col-span-2 min-h-[320px]')+(isOver?' outline outline-2 outline-accent outline-offset-[-2px]':'')}>{children}</div>;
 }
 
 interface Props<T extends LocationInventoryItem & { isContainer: boolean }, N extends SearchNode> {
@@ -131,7 +131,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
    if(panelHits.length)return panelHits;
    if(!worldDrop||transferDisabled||!transfer||!args.pointerCoordinates)return [];
    const surface=args.droppableContainers.find(c=>c.id===worldId);
-   if(!surface||!hits.some(h=>h.id===worldId))return [];
+   if(!surface)return [];
    const {x,y}=args.pointerCoordinates;
    const element=document.elementFromPoint(x,y);
    if(!element||!surface.node.current?.contains(element))return [];
