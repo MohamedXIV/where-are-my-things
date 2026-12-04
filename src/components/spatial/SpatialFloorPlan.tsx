@@ -14,6 +14,7 @@ interface Props {
   spaceId: string;
   allowedLocations: ReadonlySet<string>;
   openLocation: (id: string) => void;
+  onZoneSelected?: (zoneId:string,nodeId:string)=>void;
   language: 'en' | 'ar';
   interactive?: boolean;
   highlightZoneId?:string|null;
@@ -22,7 +23,7 @@ interface Props {
 }
 
 /** Initial renderer, not an editor: consumes a validated document; no Babylon dependency. */
-export function SpatialFloorPlan({document: source, spaceId, allowedLocations, openLocation, language, interactive=true,focus:requested=APARTMENT_FOCUS,onFocus,highlightZoneId}: Props) {
+export function SpatialFloorPlan({document: source, spaceId, allowedLocations, openLocation, language, interactive=true,focus:requested=APARTMENT_FOCUS,onFocus,highlightZoneId,onZoneSelected}: Props) {
   const focus=resolveSpatialFocus(source,requested),doc=spatialFocusSlice(source,focus);
   const empty = language==='ar' ? 'لا توجد غرف في المخطط.' : 'No rooms in this floor plan.';
   const title = language==='ar' ? 'المخطط ثنائي الأبعاد' : '2D floor plan';
@@ -45,6 +46,7 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
     });
     return [{item,vertices:furnitureFootprint(room,item),parts}];
   });
+  const selectZone=(zoneId:string,locationId:string)=>{onZoneSelected?.(zoneId,locationId);openLocation(locationId);};
   const zones = doc.zones.flatMap(zone=>{
     const position=zoneWorldPosition(doc,zone,index);
     return position?[{zone,position,locationId:zone.locationId&&allowedLocations.has(zone.locationId)?zone.locationId:null}]:[];
@@ -85,14 +87,14 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
         <circle cx={position.x} cy={position.z} r={locationId&&zone.id===highlightZoneId?PLAN_STYLE.zoneRadius*1.4:PLAN_STYLE.zoneRadius} fill={locationId?(zone.id===highlightZoneId?PALETTE.highlight:PALETTE.linked) :PALETTE.unlinked} stroke="white" strokeWidth={PLAN_STYLE.furnitureStroke}
           data-spatial-drop-zone={interactive&&locationId?zone.id:undefined} role={interactive&&locationId?'button':undefined} tabIndex={interactive&&locationId?0:undefined} aria-label={spatialZoneLabel(doc,zone,language,index)}
           className={interactive&&locationId?'cursor-pointer focus-visible:stroke-black':''}
-          onClick={()=>{if(interactive&&locationId)openLocation(locationId);}}
-          onKeyDown={e=>{if(interactive&&locationId&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openLocation(locationId);}}}>
+          onClick={()=>{if(interactive&&locationId)selectZone(zone.id,locationId);}}
+          onKeyDown={e=>{if(interactive&&locationId&&(e.key==='Enter'||e.key===' ')){e.preventDefault();selectZone(zone.id,locationId);}}}>
           <title>{spatialZoneLabel(doc,zone,language,index)}</title>
         </circle>
       </g>)}
     </svg>
     {interactive&&zones.some(z=>z.locationId)&&<div className="shrink-0 max-h-28 overflow-auto px-3 pb-2 flex flex-wrap gap-1" aria-label={language==='ar'?'مناطق التخزين المرتبطة':'Linked storage zones'}>
-      {zones.map(({zone,locationId})=>locationId&&<button type="button" key={zone.id} data-spatial-drop-zone={zone.id} className={"rounded-lg border bg-surface px-2 py-2 text-xs hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent "+(zone.id===highlightZoneId?"border-amber-600 ring-2 ring-amber-500":"border-border-hairline")} onClick={()=>openLocation(locationId)}>{spatialZoneLabel(doc,zone,language,index)}</button>)}
+      {zones.map(({zone,locationId})=>locationId&&<button type="button" key={zone.id} data-spatial-drop-zone={zone.id} className={"rounded-lg border bg-surface px-2 py-2 text-xs hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-accent "+(zone.id===highlightZoneId?"border-amber-600 ring-2 ring-amber-500":"border-border-hairline")} onClick={()=>selectZone(zone.id,locationId)}>{spatialZoneLabel(doc,zone,language,index)}</button>)}
     </div>}
   </div>;
 }
