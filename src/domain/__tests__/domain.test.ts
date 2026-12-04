@@ -1,3 +1,4 @@
+import {containerIdentity,containerDestinationAllowed} from '../containerTransfer';
 import {compartmentReveal,resolveCompartmentZone} from '../compartmentReveal';
 import {editOpening,removeOpening,wallPoint,wallSegments} from '../spatialOpenings';
 import {farCutawayWalls} from '../spatialPresentation';
@@ -1286,4 +1287,30 @@ test('shelf reveal highlights one shelf without moving a furniture part',()=>{
  assert.equal(reveal.kind,'shelf');assert.equal(reveal.boxes.length,1);
  assert.deepEqual(reveal.offset,{x:0,y:0,z:0});
  assert.equal(reveal.partId,JSON.stringify([item.id,'shelf-1']));
+});
+
+test('whole-container panel transfer validates exact node version, tree and spatial bindings',()=>{
+ const nodes=[makeNode({id:'source',name:'Source'}),makeNode({id:'dest',name:'Destination'}),makeNode({id:'box',name:'Box',kind:'container',parentId:'source'}),makeNode({id:'child',name:'Nested child',kind:'container',parentId:'box'})];
+ const item:Belonging={id:'box-item',spaceId:'space-1',name:'Box',category:'other',tags:[],trackingMode:'individual',totalQuantity:1,isContainer:true,containerNodeId:'box',photos:[],allocations:[{id:'box-allocation',nodeId:'source',state:'stored',quantity:1}],version:1,createdAt:now,updatedAt:now};
+ const model=localInventoryReadModel('space-1',[item],nodes);
+ const policy={allowContainers:true,blockedNodeIds:new Set<string>(),blockedItemIds:new Set<string>()};
+ const identity=containerIdentity(model,item,'source',policy)!;
+ assert.deepEqual(identity,{nodeId:'box',version:1});
+ assert.equal(containerDestinationAllowed(model,identity,'source','dest',policy),true);
+ for(const destination of ['box','child','missing','source'])assert.equal(containerDestinationAllowed(model,identity,'source',destination,policy),false);
+ const draft={scope:model.scope,itemId:item.id,version:item.version,allocationId:item.allocations[0].id,sourceNodeId:'source',destinationNodeId:'dest',quantity:1,container:identity};
+ const request=preparePanelTransfer(model,draft,policy);
+ assert.deepEqual(request.container,identity);assert.equal(request.quantity,1);
+ assert.throws(()=>toCloudMove(request),/Cloud container/);
+ assert.throws(()=>preparePanelTransfer(model,{...draft,quantity:2},policy),/Container move/);
+ assert.throws(()=>preparePanelTransfer(model,{...draft,container:{...identity,version:2}},policy),/Container move/);
+ assert.throws(()=>preparePanelTransfer(model,{...draft,destinationNodeId:'child'},policy),/Container move/);
+ assert.throws(()=>preparePanelTransfer(model,draft,{...policy,fixedSpatialNodeIds:new Set(['child'])}),/Container move/);
+ assert.throws(()=>preparePanelTransfer(model,draft,{...policy,allowContainers:false}),/Container move/);
+ const stale=localInventoryReadModel('space-1',[item],nodes.map(n=>n.id==='box'?{...n,version:2}:n));
+ assert.throws(()=>preparePanelTransfer(stale,draft,policy),/Container move/);
+ const duplicate=localInventoryReadModel('space-1',[item,{...item,id:'duplicate'}],nodes);
+ assert.equal(containerIdentity(duplicate,item,'source',policy),null);
+ const corrupt=localInventoryReadModel('space-1',[item],nodes.map(n=>n.id==='dest'?{...n,parentId:'dest'}:n));
+ assert.equal(containerDestinationAllowed(corrupt,identity,'source','dest',policy),false);
 });
