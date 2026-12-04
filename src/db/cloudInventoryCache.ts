@@ -59,15 +59,6 @@ export const cloudInventoryCache={
   await photoQueue.resolve(actorId,p);
  },
  listArchives:(actorId:string,spaceId:string)=>withDb(actorId,db=>db.archives.where('spaceId').equals(spaceId).toArray()),
- markRejected:(actorId:string,spaceId:string,expectedId:string)=>withDb(actorId,db=>db.transaction('rw',db.spatialDrafts,async()=>{
-  const existing=await db.spatialDrafts.get(spaceId);
-  if(!existing)throw new Error('Spatial draft changed');
-  const row=parsePendingSpatialEdit(existing,actorId,spaceId);
-  if(row.id!==expectedId)throw new Error('Spatial draft changed');
-  const rejected:PendingSpatialEdit={...row,rejection:'22023'};
-  await db.spatialDrafts.put(rejected);
-  return rejected;
- })),
  archiveConflict:(actorId:string,spaceId:string,expectedIds:string[],archiveId:string)=>withDb(actorId,db=>db.transaction('rw',db.commands,db.archives,async()=>{
   const rows=await list(db,spaceId);
   assertConflictArchive(rows,expectedIds);
@@ -109,6 +100,15 @@ export const cloudSpatialDrafts={
   await db.spatialDrafts.add(row);
  })),
  archives:(actorId:string,spaceId:string)=>withDb(actorId,async db=>(await db.spatialDraftArchives.where('spaceId').equals(spaceId).toArray()).map(row=>parsePendingSpatialEdit(row,actorId,spaceId))),
+ markRejected:(actorId:string,spaceId:string,expectedId:string)=>withDb(actorId,db=>db.transaction('rw',db.spatialDrafts,async()=>{
+  const existing=await db.spatialDrafts.get(spaceId);
+  if(!existing)throw new Error('Spatial draft changed');
+  const row=parsePendingSpatialEdit(existing,actorId,spaceId);
+  if(row.id!==expectedId)throw new Error('Spatial draft changed');
+  const rejected:PendingSpatialEdit={...row,rejection:'22023'};
+  await db.spatialDrafts.put(rejected);
+  return rejected;
+ })),
  archiveConflict:(actorId:string,spaceId:string,expectedId:string,server:SpatialDocument|null)=>withDb(actorId,db=>db.transaction('rw',db.spatialDrafts,db.spatialDraftArchives,async()=>{
   const existing=await db.spatialDrafts.get(spaceId);
   if(!existing)throw new Error('Spatial draft changed');
