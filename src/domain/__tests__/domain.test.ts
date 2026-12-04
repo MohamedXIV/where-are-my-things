@@ -17,7 +17,7 @@ import { addTemplateFurniture, updateTemplateFurniture } from '../furnitureEdits
 import { applySpatialEdit, newSpatialDocument, validateSpatialSave } from '../spatialEdits';
 import { parseSpatialDocument, assertSpatialBindings, resolveZoneLocation, editFurnitureTransform, removeVisualFurniture, type SpatialDocument } from '../spatialDocument';
 import { roomFootprint, furnitureFootprint, furnitureWorldPosition, zoneWorldPosition } from '../spatialGeometry';
-import { fitWindow, openInventoryWindow, focusInventoryWindow, patchInventoryWindow, windowPaintOrder } from '../inventoryWindows';
+import { fitWindow, openInventoryWindow, focusInventoryWindow, patchInventoryWindow, windowPaintOrder, mobileInventoryWindows } from '../inventoryWindows';
 import { createInventoryWindowStore } from '../../store/inventoryWindowStore';
 import { locationInventoryRows, openLocationPanel, preparePanelTransfer } from '../locationInventory';
 import {assertEnqueueBatch,pendingPhotoBytes,MAX_PENDING_COMMANDS,MAX_PENDING_PHOTO_BYTES} from '../photoQueuePolicy';
@@ -1089,4 +1089,21 @@ test('world drop resolves only visible authorized linked zones and rejects rebou
  assert.equal(worldTransferStillValid(draft,[{zoneId:'zone',nodeId:'new-drawer'}],policy),false);
  assert.equal(worldTransferStillValid(draft,[],policy),false);
  assert.equal(worldTransferStillValid(draft,targets,{...policy,blockedNodeIds:new Set(['drawer'])}),false);
+});
+
+test('mobile single and comparison panels preserve all window identities and desktop focus',()=>{
+ const allowed=new Set(['drawer','shelf','bag']);
+ const bounds={width:900,height:600};
+ let windows=openInventoryWindow([],'drawer',allowed,bounds);
+ windows=openInventoryWindow(windows,'shelf',allowed,bounds);
+ windows=openInventoryWindow(windows,'bag',allowed,bounds);
+ assert.deepEqual(mobileInventoryWindows(windows,1).map(w=>w.nodeId),['bag']);
+ assert.deepEqual(mobileInventoryWindows(windows,2).map(w=>w.nodeId),['bag','shelf']);
+ windows=focusInventoryWindow(windows,'drawer');
+ assert.deepEqual(mobileInventoryWindows(windows,2).map(w=>w.nodeId),['drawer','bag']);
+ windows=patchInventoryWindow(windows,'drawer',{minimized:true},bounds);
+ assert.deepEqual(mobileInventoryWindows(windows,1).map(w=>w.nodeId),['bag']);
+ assert.equal(windows.length,3);
+ assert.equal(windows.find(w=>w.nodeId==='drawer')?.minimized,true);
+ assert.deepEqual(mobileInventoryWindows([],2),[]);
 });

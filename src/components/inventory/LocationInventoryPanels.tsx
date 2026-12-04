@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { DndContext, DragOverlay, pointerWithin, PointerSensor, useSensor, useSensors, useDraggable, useDroppable, type CollisionDetection, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { useStore } from 'zustand';
 import { createInventoryWindowStore } from '../../store/inventoryWindowStore';
-import { WINDOW_HOST, windowPaintOrder } from '../../domain/inventoryWindows';
+import { WINDOW_HOST, windowPaintOrder, mobileInventoryWindows } from '../../domain/inventoryWindows';
 import { InventoryWindowFrame } from './InventoryWindowFrame';
 import { Link } from 'react-router-dom';
 import type { InventoryReadModel } from '../../domain/inventoryReadModel';
@@ -35,7 +35,7 @@ const topmostPanel: CollisionDetection = args => pointerWithin(args).sort((a, b)
 
 function MoveHandle({ draft, disabled, label, accessibleName, onChoose }: { draft: PanelTransferDraft; disabled: boolean; label: string; accessibleName: string; onChoose: () => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: JSON.stringify([draft.itemId, draft.allocationId]), data: { draft }, disabled });
-  return <button ref={setNodeRef} type="button" {...attributes} {...listeners} disabled={disabled} onClick={onChoose} aria-label={accessibleName} className={'mt-1 min-h-10 w-full rounded-lg border border-border-hairline text-xs touch-none ' + (isDragging ? 'opacity-50' : 'cursor-grab')}>{label}</button>;
+  return <button ref={setNodeRef} type="button" {...attributes} {...listeners} disabled={disabled} onClick={onChoose} aria-label={accessibleName} className={'mt-1 min-h-11 w-full rounded-lg border border-border-hairline text-xs touch-none ' + (isDragging ? 'opacity-50' : 'cursor-grab')}>{label}</button>;
 }
 
 type View = 'grid' | 'list' | 'compact';
@@ -79,6 +79,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
   const [store] = useState(createInventoryWindowStore);
   const session = useStore(store);
   const [preferFloating, setPreferFloating] = useState(true);
+  const [mobileCount,setMobileCount]=useState<1|2>(1);
   const [hostWidth, setHostWidth] = useState(0);
   const host = useRef<HTMLDivElement>(null);
   const allowed = useMemo(()=>new Set(model.nodesMap.keys()),[model.nodesMap]);
@@ -103,22 +104,30 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
   const visible = openWindows.filter(w=>!w.minimized).map(w=>w.nodeId);
   const paintOrder = windowPaintOrder(openWindows);
   // Stable DOM order avoids moving a captured pointer target on focus.
-  const displayed = openWindows.filter(w=>!w.minimized).sort((a,b)=>a.nodeId.localeCompare(b.nodeId));
+  const mobileShown=new Set(mobileInventoryWindows(openWindows,mobileCount).map(w=>w.nodeId));
+  const displayed = openWindows.filter(w=>!w.minimized&&(desktop||mobileShown.has(w.nodeId))).sort((a,b)=>a.nodeId.localeCompare(b.nodeId));
   const available = model.nodes;
-  const openLocation = (id: string) => session.open(id, allowed, bounds);
+  const openLocation = (id: string) => {session.open(id, allowed, bounds);if(!desktop)setJump(v=>v+1);};
   const revealed=useRef<string|null>(null);
   const revealKey=reveal?.key,nodeId=reveal?.nodeId;
   useEffect(()=>{
     if(!revealKey||!nodeId||!hostWidth||!allowed.has(nodeId)||revealed.current===revealKey)return;
     revealed.current=revealKey;
     store.getState().open(nodeId,allowed,{width:desktop?hostWidth:WINDOW_HOST.minDesktopWidth,height:WINDOW_HOST.desktopHeight});
+    if(!desktop)setJump(v=>v+1);
   },[revealKey,nodeId,hostWidth,desktop,allowed,store]);
+  const mobileCopy=language==='ar'?{open:'النوافذ المفتوحة',single:'نافذة واحدة',compare:'مقارنة نافذتين',scroll:'عرض نافذة المقتنيات'}:{open:'Open inventory windows',single:'Single panel',compare:'Compare two',scroll:'Show inventory panel'};
   const ui = language==='ar' ? { floating:'نوافذ عائمة', docked:'نوافذ مرتبة', restore:'استعادة', close:'إغلاق' } : { floating:'Floating windows', docked:'Docked panels', restore:'Restore', close:'Close' };
   const nameOf = (item: T) => language === 'ar' ? item.nameAr || item.name : item.name;
   const breadcrumb = (id: string) => formatBreadcrumb(id, model.nodesMap, language);
   const candidate = available.some(node => node.id === selected) ? selected : '';
 
   const transferDisabled = !transfer || transfer.disabled || saving;
+  const formRef=useRef<HTMLFormElement>(null);
+  const panelJump=useRef<HTMLDivElement>(null);
+  const [jump,setJump]=useState(0);
+  useEffect(()=>{if(jump>0&&!desktop)panelJump.current?.scrollIntoView({block:'nearest'});},[jump,desktop]);
+  useEffect(()=>{if(draft&&!desktop)formRef.current?.scrollIntoView({block:'center'});},[draft?.itemId,draft?.allocationId,desktop]);
   const uniqueId=useId();
   let worldId='world-drop:'+uniqueId;
   while(allowed.has(worldId))worldId+=':';
@@ -199,7 +208,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
         <Button type="button" size="sm" variant="ghost" aria-label={ui.close + ': ' + breadcrumb(w.nodeId)} onClick={()=>session.close(w.nodeId)}>×</Button>
       </div>)}
     </div>}
-    {draft && <form onSubmit={submitTransfer} className="rounded-xl border border-accent bg-surface p-3 space-y-2">
+    {draft && <form ref={formRef} onSubmit={submitTransfer} className="rounded-xl border border-accent bg-surface p-3 space-y-2">
       <p className="font-semibold">{m.move}: {currentRow ? nameOf(currentRow.item) : draft.itemId} · {breadcrumb(draft.sourceNodeId)}</p>
       <Select aria-label={m.target} value={targets.includes(draft.destinationNodeId) ? draft.destinationNodeId : ''} disabled={saving} onChange={e => {const id=e.target.value;setDraft({...draft,destinationNodeId:id,destinationZoneId:visible.includes(id)?undefined:worldTargets.find(t=>t.nodeId===id)?.zoneId});}}>
         <option value="">{m.target}</option>
@@ -214,11 +223,18 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
     </form>}
     <div ref={host} className={floating?'relative isolate overflow-hidden rounded-xl bg-surface-subtle':'grid gap-3 lg:grid-cols-2'} style={floating && (displayed.length || renderWorkspace) ? {height:bounds.height} : undefined}>
       {renderWorkspace && <WorldDropSurface id={worldId} enabled={!!worldDrop&&!transferDisabled} floating={floating}>{renderWorkspace(openLocation)}</WorldDropSurface>}
+      {!desktop&&visible.length>0&&<div ref={panelJump} className="space-y-2 min-w-0" role="group" aria-label={mobileCopy.open}>
+        {visible.length>1&&<div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant={mobileCount===1?'primary':'outline'} aria-pressed={mobileCount===1} onClick={()=>setMobileCount(1)}>{mobileCopy.single}</Button>
+          <Button type="button" size="sm" variant={mobileCount===2?'primary':'outline'} aria-pressed={mobileCount===2} onClick={()=>setMobileCount(2)}>{mobileCopy.compare}</Button>
+        </div>}
+        <div className="flex flex-wrap gap-2">{openWindows.filter(w=>!w.minimized).map(w=><Button key={w.nodeId} type="button" variant={mobileShown.has(w.nodeId)?'primary':'outline'} aria-pressed={mobileShown.has(w.nodeId)} aria-label={mobileCopy.scroll+': '+breadcrumb(w.nodeId)} className="min-w-0 max-w-full min-h-11 whitespace-normal break-words" onClick={()=>session.focus(w.nodeId)}>{breadcrumb(w.nodeId)}</Button>)}</div>
+      </div>}
       {displayed.map(w => {
         const id = w.nodeId;
         const rows = locationInventoryRows(model, id);
         const view = w.view;
-        return <InventoryWindowFrame key={id} window={w} bounds={bounds} floating={floating} zIndex={paintOrder.findIndex(entry=>entry.nodeId===id)+1} label={breadcrumb(id)} language={language} disabled={transferDisabled} onFocus={()=>session.focus(id)} onClose={()=>session.close(id)} onPatch={patch=>session.patch(id,patch,bounds)}>
+        return <InventoryWindowFrame key={id} window={w} bounds={bounds} floating={floating} touchLayout={!desktop} zIndex={paintOrder.findIndex(entry=>entry.nodeId===id)+1} label={breadcrumb(id)} language={language} disabled={transferDisabled} onFocus={()=>{if(desktop)session.focus(id);}} onClose={()=>session.close(id)} onPatch={patch=>session.patch(id,patch,bounds)}>
           <div className="flex flex-wrap gap-1">
             {(['grid', 'compact', 'list'] as const).map(mode => <Button key={mode} type="button" size="sm" variant={view === mode ? 'primary' : 'ghost'} aria-pressed={view === mode} onClick={() => session.patch(id,{view:mode},bounds)}>{t[mode]}</Button>)}
           </div>
