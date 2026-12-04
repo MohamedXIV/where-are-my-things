@@ -257,6 +257,7 @@ export function TripDetailPage() {
   const [customNeedsPurchase, setCustomNeedsPurchase] = useState(false);
   const [addBagNodeId, setAddBagNodeId] = useState('');
   const [templateNotice, setTemplateNotice] = useState<string | null>(null);
+  const [packingError,setPackingError]=useState(false);
   const [returnSpotByEntry, setReturnSpotByEntry] = useState<Record<string, string>>({});
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -309,8 +310,9 @@ export function TripDetailPage() {
       !trip.bags.some((b) => b.containerNodeId === n.id),
   );
 
+  const changePacking=async(input:Parameters<typeof updatePackingEntryState>[0])=>{setPackingError(false);try{await updatePackingEntryState(input);}catch{setPackingError(true);}};
   const handlePackIntoBag = async (entryId: string, bagId: string) => {
-    await updatePackingEntryState({
+    await changePacking({
       tripId: trip.id,
       entryId,
       nextState: 'packed',
@@ -320,7 +322,7 @@ export function TripDetailPage() {
   };
 
   const handleSkip = async (entryId: string) => {
-    await updatePackingEntryState({
+    await changePacking({
       tripId: trip.id,
       entryId,
       nextState: 'skipped',
@@ -329,7 +331,7 @@ export function TripDetailPage() {
   };
 
   const handleUnpackItem = async (entry: PackingEntry, destNodeId?: string | null) => {
-    await updatePackingEntryState({
+    await changePacking({
       tripId: trip.id,
       entryId: entry.id,
       nextState: 'unpacked',
@@ -418,6 +420,7 @@ export function TripDetailPage() {
         </div>
       </div>
 
+      {packingError&&<p role="alert" className="rounded-xl border border-border-hairline p-3 text-sm">{language==='ar'?'تعذر تحديث التعبئة. تحقق من الكمية والموقع والحقيبة؛ لم تُحفظ العملية.':'Packing update rejected. Check quantity, location and bag; the operation was not saved.'}</p>}
       {templateNotice && (
         <p role="status" className="rounded-xl bg-accent-soft px-4 py-2.5 text-xs font-medium text-accent">
           {templateNotice}
@@ -579,7 +582,7 @@ export function TripDetailPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            void updatePackingEntryState({
+                            void changePacking({
                               tripId: trip.id,
                               entryId: e.id,
                               nextState: 'planned',
