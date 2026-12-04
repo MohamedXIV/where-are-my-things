@@ -518,6 +518,26 @@ try{
   await button(v,'Sync / refresh').click();await button(v,'Refresh layout').click();await ready(v);
   assert.equal(await v.getByLabel('Relocation container').count(),0);
   console.log('PASS: actual cloud relocation UI, cancel, offline durable command, reconnect and confirmed model/inventory, viewer read-only');
+  // Existing unrelated box can move even with a trip; planned nested content protects the portable ancestor.
+  const unrelatedItem=randomUUID(),unrelatedNode=randomUUID();
+  await rpc(owner,'inventory_create_container',{...args(owner,space),p_operation_id:randomUUID(),p_item_id:unrelatedItem,p_container_node_id:unrelatedNode,p_name:'Trip-independent box',p_parent_id:destination,p_type:'box'});
+  const tripId=randomUUID();
+  const tripCommand=command=>rpc(owner,'travel_command',{...args(owner,space),p_operation_id:randomUUID(),p_command:{tripId,...command}});
+  assert.equal((await tripCommand({kind:'trip',name:'Browser trip',destination:'Away',departureDate:'2027-01-01',returnDate:null})).status,'ok');
+  assert.equal((await tripCommand({kind:'plan',entryId:randomUUID(),itemId:nestedId,quantity:1})).status,'ok');
+  await button(restarted,'Sync / refresh').click();
+  await shelf.getByText('Trip-independent box',{exact:true}).waitFor();
+  assert.equal(await restarted.getByLabel('Relocation container').locator('option[value="'+outer.id+'"]').count(),0);
+  const baselineTrip=await inventory();
+  await shelf.getByRole('button',{name:'Drag or choose destination: Trip-independent box'}).click();
+  await panelsOwner.getByLabel('Destination',{exact:true}).selectOption(node);
+  await button(restarted,'Confirm move').click();
+  const tripMoved=await waitInventory(s=>s.nodes.some(n=>n.id===unrelatedNode&&n.parentId===node));
+  assert.deepEqual(tripMoved.trips,baselineTrip.trips);
+  assert.deepEqual(tripMoved.items.find(i=>i.id===nestedId),baselineTrip.items.find(i=>i.id===nestedId));
+  assert.deepEqual(await read(),finalDoc);
+  assert.equal(await button(restarted,'Save container').isDisabled(),true);
+  console.log('PASS: cloud trip-scoped UI permits unrelated container and hides protected relocation');
 
  }
 

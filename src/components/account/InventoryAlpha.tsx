@@ -1,3 +1,5 @@
+import {cloudTripPanelPolicy} from '../../domain/cloudTripPanelPolicy';
+import {tripRelocationAllowed} from '../../domain/localTripPanelPolicy';
 import {ContainerRelocation} from '../spatial/ContainerRelocation';
 import {planContainerRelocation,type RelocationRequest} from '../../domain/spatialContainerRelocation';
 import { SpatialWorkspace } from '../spatial/SpatialWorkspace';
@@ -127,13 +129,13 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  }
  function location(id:string|null){return formatBreadcrumb(id,nodesMap,language)||t.unknown;}
  const item=snap?.items.find(i=>i.id===moveId);
- const moveDestinations=useMemo(()=>snap?.nodes.filter(n=>!snap.trips?.some(trip=>trip.bags.some(b=>b.nodeId===n.id)))??[],[snap]);
- const panelPolicy=useMemo(()=>({
-  allowContainers:canWrite&&containersEnabled&&!!snap?.trips&&snap.trips.length===0&&pending.length===0,
-  blockedNodeIds:new Set(snap?.trips?.flatMap(trip=>trip.bags.map(b=>b.nodeId))??[]),
-  blockedItemIds:new Set(snap?.trips?.flatMap(trip=>trip.entries.filter(e=>e.state==='packed'&&e.itemId).map(e=>e.itemId!))??[]),
- }),[snap,canWrite,containersEnabled,pending.length]);
- const canMove=!!item&&!item.isContainer&&!snap?.trips?.some(trip=>trip.entries.some(e=>e.itemId===item.id&&e.state==='packed'));
+ const tripScopedEnabled=import.meta.env.VITE_CLOUD_TRIP_SCOPED_ALPHA==='true';
+ const panelPolicy=useMemo(()=>{
+  const policy=tripScopedEnabled?cloudTripPanelPolicy(snap):{allowContainers:!!snap?.trips&&snap.trips.length===0,blockedNodeIds:new Set(snap?.trips?.flatMap(trip=>trip.bags.map(b=>b.nodeId))??[]),blockedItemIds:new Set(snap?.trips?.flatMap(trip=>trip.entries.filter(e=>e.state==='packed'&&e.itemId).map(e=>e.itemId!))??[])};
+  return {...policy,allowContainers:canWrite&&containersEnabled&&policy.allowContainers===true&&pending.length===0};
+ },[snap,canWrite,containersEnabled,pending.length,tripScopedEnabled]);
+ const moveDestinations=useMemo(()=>snap?.nodes.filter(n=>!panelPolicy.blockedNodeIds.has(n.id))??[],[snap,panelPolicy]);
+ const canMove=!!item&&!item.isContainer&&!panelPolicy.blockedItemIds.has(item.id);
  async function writeMove(request:MoveRequest){
   if(!canMove||item?.id!==request.itemId)throw new Error('Move unavailable; refresh first');
   await enqueueCheckedMove(request);
@@ -181,7 +183,8 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  const relocationAllowed=relocationEnabled&&containerPolicy.allowContainers&&!disabled&&!relocationRefreshing;
  async function writeRelocation(request:RelocationRequest){
   if(!active.current||!relocationAllowed||lock.current||!readModel||!spatial.document)throw Error('Relocation unavailable');
-  planContainerRelocation(readModel,spatial.document,request);
+  const planned=planContainerRelocation(readModel,spatial.document,request);
+  if(!tripRelocationAllowed(panelPolicy,request.itemId,request.sourceId,planned.destinationId))throw Error('Use the packing workflow');
   lock.current=true;setBusy(true);setError(null);
   try{await cache.enqueue(actorId,inventoryCommand(spaceId,crypto.randomUUID(),{kind:'relocate-container',quantity:1,...request}));}
   finally{lock.current=false;if(active.current)setBusy(false);}
@@ -214,8 +217,8 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   }} />}
   {!snap?<p className="text-sm text-ink-muted">{busy?t.loading:''}</p>:<>
    {page==='home'&&<WorkspaceOverview snapshot={snap} canWrite={canWrite}/>}
-   {page==='search'&&readModel&&<InventorySearchView key={readModel.scope} model={readModel} renderResult={i=><div className="flex items-center gap-3 py-3 border-b border-border-hairline"><CloudPhotoSurface {...photoPreview(i.id)} alt={i.name} category={i.category} className="h-14 w-16 shrink-0 rounded-xl"/><div className="min-w-0 flex-1"><Link className="block font-semibold text-sm hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}{i.unit?' '+i.unit:''}</Link>{i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}{spatialEnabled&&spatial.loaded&&spatial.status!=='denied'&&spatialSearchTargets(readModel,spatial.document,i.id).map(target=><Link key={JSON.stringify([target.request.nodeId,target.request.zoneId])} to="/locations" state={{spatialSearch:target.request}} className="block rounded-lg border border-border-hairline p-2 mt-1 text-xs text-accent hover:bg-accent-soft">{target.focus?(language==='ar'?'عرض على المخطط':'Show on layout'):(language==='ar'?'فتح مكان التخزين':'Open storage location')}: {location(target.request.nodeId)}{target.zoneName?' · '+(language==='ar'?target.zoneNameAr||target.zoneName:target.zoneName):''} · ×{target.quantity}</Link>)}</div>{canWrite&&<Button variant="outline" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>}/>}
-   {page==='items'&&detailId&&(detailItem?<CloudItemDetails key={detailItem.id} actorId={actorId} spaceId={spaceId} item={detailItem} preview={photoPreview(detailItem.id)} snapshot={snap} confirmedVersion={confirmed?.items.find(i=>i.id===detailItem.id)?.version} disabled={disabled} canWrite={canWrite} canMove={!detailItem.isContainer&&!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===detailItem.id&&e.state==='packed'))} onMove={()=>setMoveId(detailItem.id)} write={editDetails}/>:<p>{translate('common.noResults')} <Link to="/items">{translate('common.back')}</Link></p>)}
+   {page==='search'&&readModel&&<InventorySearchView key={readModel.scope} model={readModel} renderResult={i=><div className="flex items-center gap-3 py-3 border-b border-border-hairline"><CloudPhotoSurface {...photoPreview(i.id)} alt={i.name} category={i.category} className="h-14 w-16 shrink-0 rounded-xl"/><div className="min-w-0 flex-1"><Link className="block font-semibold text-sm hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}{i.unit?' '+i.unit:''}</Link>{i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}{spatialEnabled&&spatial.loaded&&spatial.status!=='denied'&&spatialSearchTargets(readModel,spatial.document,i.id).map(target=><Link key={JSON.stringify([target.request.nodeId,target.request.zoneId])} to="/locations" state={{spatialSearch:target.request}} className="block rounded-lg border border-border-hairline p-2 mt-1 text-xs text-accent hover:bg-accent-soft">{target.focus?(language==='ar'?'عرض على المخطط':'Show on layout'):(language==='ar'?'فتح مكان التخزين':'Open storage location')}: {location(target.request.nodeId)}{target.zoneName?' · '+(language==='ar'?target.zoneNameAr||target.zoneName:target.zoneName):''} · ×{target.quantity}</Link>)}</div>{canWrite&&<Button variant="outline" size="sm" disabled={disabled||i.isContainer||panelPolicy.blockedItemIds.has(i.id)} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>}/>}
+   {page==='items'&&detailId&&(detailItem?<CloudItemDetails key={detailItem.id} actorId={actorId} spaceId={spaceId} item={detailItem} preview={photoPreview(detailItem.id)} snapshot={snap} confirmedVersion={confirmed?.items.find(i=>i.id===detailItem.id)?.version} disabled={disabled} canWrite={canWrite} canMove={!detailItem.isContainer&&!panelPolicy.blockedItemIds.has(detailItem.id)} onMove={()=>setMoveId(detailItem.id)} write={editDetails}/>:<p>{translate('common.noResults')} <Link to="/items">{translate('common.back')}</Link></p>)}
    {page==='items'&&!detailId&&<>
    <Input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -223,7 +226,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
    {snap.items.length>0&&!snap.items.some(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))&&<p className="text-sm text-ink-muted">{translate('common.noResults')}</p>}
    {snap.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(i=><div key={i.id} className="rounded-2xl border border-border-hairline bg-surface overflow-hidden">
      <CloudPhotoSurface {...photoPreview(i.id)} alt={i.name} category={i.category} className="aspect-[4/3] w-full"/>
-     <div className="p-3 space-y-2"><div className="flex items-center justify-between gap-2"><Link className="font-semibold hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}</Link>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer||!!snap.trips?.some(trip=>trip.entries.some(e=>e.itemId===i.id&&e.state==='packed'))} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>
+     <div className="p-3 space-y-2"><div className="flex items-center justify-between gap-2"><Link className="font-semibold hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}</Link>{canWrite&&<Button variant="ghost" size="sm" disabled={disabled||i.isContainer||panelPolicy.blockedItemIds.has(i.id)} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>
      {i.category&&<p className="text-xs text-ink-muted">{translate('categories.'+i.category)}{i.color?' · '+i.color:''}</p>}
      {i.tags?.length?<p className="text-xs text-ink-muted">{i.tags.join(' · ')}</p>:null}
      {i.description&&<p className="text-sm">{i.description}</p>}
@@ -240,7 +243,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
      </div></div>}
     {spatial.archives.length>0&&<Button type="button" size="sm" variant="outline" onClick={()=>exportSpatialDrafts(spatial.archives)}>{spatialMessage.downloadArchive} ({spatial.archives.length})</Button>}
     <SpatialWorkspace key={'workspace:'+readModel.scope} mode="cloud" model={readModel} document={spatial.document} ready={spatial.loaded} loadError={spatial.status==='error'||spatial.status==='denied'} canEdit={canWrite&&spatial.loaded&&spatial.status!=='denied'} writeBlocked={spatialWriteBlocked} save={spatial.save} searchRequest={searchRequest} searchRequestKey={route.key} transfer={{policy:containerPolicy,disabled:disabled||!snap.trips,write:writePanelMove}} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>
-     {relocationEnabled&&canWrite&&spatial.document&&spatial.status!=='denied'&&<ContainerRelocation key={'relocation:'+readModel.scope} model={readModel} document={spatial.document} disabled={!relocationAllowed} write={writeRelocation}/>}
+     {relocationEnabled&&canWrite&&spatial.document&&spatial.status!=='denied'&&<ContainerRelocation key={'relocation:'+readModel.scope} model={readModel} document={spatial.document} disabled={!relocationAllowed} policy={panelPolicy} write={writeRelocation}/>}
      {relocationRefreshing&&<p role="status" className="text-xs text-ink-muted">{language==='ar'?'جارٍ تحديث المخطط بعد النقل.':'Refreshing layout after relocation.'}</p>}
    </div>:<LocationInventoryPanels key={readModel.scope} model={readModel} transfer={{policy:{...panelPolicy,allowContainers:false},disabled:disabled||!snap.trips,write:writePanelMove}} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>)} 
    {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
@@ -249,14 +252,14 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
    {page==='items'&&detailId&&detailItem&&<PhotoAlpha key={detailId} fixedItemId={detailId} actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!containerPending&&!busy} items={detailId?snap.items.filter(i=>i.id===detailId):snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo'&&p.payload.itemId===detailId).length} enqueue={queuePhoto} />}
    {(page==='items'||page==='search')&&item&&<SharedMoveDialog key={item.id} belonging={item} nodes={snap.nodes} destinations={moveDestinations} open={!!moveId} disabled={disabled||!canMove} onOpenChange={open=>{if(!open)setMoveId('');}} write={writeMove} />}
    {canWrite&&page==='locations'&&containersEnabled&&<form className="space-y-2 border-t border-border-hairline pt-3" onSubmit={e=>{
-    e.preventDefault();if(disabled||!containerPolicy.allowContainers||!containerName.trim()||!snap.nodes.some(n=>n.id===containerParent))return;
+    e.preventDefault();if(disabled||!containerPolicy.allowContainers||!!snap.trips?.length||!containerName.trim()||!snap.nodes.some(n=>n.id===containerParent))return;
     void queue({kind:'create-container',itemId:crypto.randomUUID(),containerNodeId:crypto.randomUUID(),name:containerName.trim(),parentId:containerParent,containerType});
    }}>
     <h2 className="font-semibold">{language==='ar'?'إضافة حاوية':'Add physical container'}</h2>
     <Input required aria-label={language==='ar'?'اسم الحاوية':'Container name'} value={containerName} maxLength={120} onChange={e=>setContainerName(e.target.value)}/>
     <Select aria-label={language==='ar'?'مكان الحاوية':'Container location'} required value={containerParent} onChange={e=>setContainerParent(e.target.value)}>{locationOptions}</Select>
     <Select aria-label={language==='ar'?'نوع الحاوية':'Container type'} value={containerType} onChange={e=>setContainerType(e.target.value as 'box'|'bag')}><option value="box">{language==='ar'?'صندوق':'Box'}</option><option value="bag">{language==='ar'?'حقيبة':'Bag'}</option></Select>
-    <Button type="submit" disabled={disabled||!containerPolicy.allowContainers||!containerName.trim()||!containerParent}>{language==='ar'?'حفظ الحاوية':'Save container'}</Button>
+    <Button type="submit" disabled={disabled||!containerPolicy.allowContainers||!!snap.trips?.length||!containerName.trim()||!containerParent}>{language==='ar'?'حفظ الحاوية':'Save container'}</Button>
     <p className="text-xs text-ink-muted">{language==='ar'?'تظهر التغييرات بعد تأكيد الخادم.':'Container changes appear after server confirmation.'}</p>
    </form>}
    {canWrite&&page==='locations'&&<form className="space-y-2 border-t border-border-hairline pt-3" onSubmit={e=>{e.preventDefault();void queue({kind:'create',entityId:crypto.randomUUID(),entityKind:'node',name:name.trim(),nodeId:nodeId||null,quantity:1});}}>

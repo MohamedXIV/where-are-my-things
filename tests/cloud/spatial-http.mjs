@@ -302,6 +302,22 @@ const racedBox=racedSnapshot.items.find(i=>i.id===outer),racedNode=racedSnapshot
 checked(racedLayout.revision===withReturn.revision+1&&racedLayout.furniture.find(f=>f.id===portable.id).roomId==='room','Race advances one layout revision');
 checked(racedNode.parentId===movedNode.parentId&&racedBox.allocations[0].nodeId===racedNode.parentId,'Race preserves matching physical location');
 console.log('PASS: '+(passed-beforeRelocationChecks)+' atomic cloud relocation HTTP checks');
-ok(await rpc(owner,'travel_command',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_command:{kind:'trip',tripId:randomUUID(),name:'Synthetic trip',destination:'Test city',departureDate:'2027-01-01',returnDate:null}}),'Create trip fixture');
+// Create independent movable container before adding a trip (creation stays conservatively gated).
+const freeItem=randomUUID(),freeNode=randomUUID();
+ok(await rpc(owner,'inventory_create_container',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_item_id:freeItem,p_container_node_id:freeNode,p_name:'Unrelated box',p_parent_id:floorNode,p_type:'box'}),'Create unrelated box');
+const travelId=randomUUID();
+const tripCommand=c=>rpc(owner,'travel_command',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_command:{tripId:travelId,...c}});
+ok(await tripCommand({kind:'trip',name:'Synthetic trip',destination:'Test city',departureDate:'2027-01-01',returnDate:null}),'Create trip fixture');
+ok(await tripCommand({kind:'plan',entryId:randomUUID(),itemId:content,quantity:1}),'Plan nested content');
+const travelBefore=ok(await snapshotOf(owner),'Trip scoped baseline');
+const freeBox=travelBefore.items.find(i=>i.id===freeItem),freeBoxNode=travelBefore.nodes.find(n=>n.id===freeNode);
+const freeMove={p_operation_id:randomUUID(),p_item_id:freeItem,p_expected_version:freeBox.version,p_container_node_id:freeNode,p_expected_node_version:freeBoxNode.version,p_allocation_id:freeBox.allocations[0].id,p_from_node_id:floorNode,p_to_node_id:node};
+checked(ok(await moveContainer(owner,freeMove),'Unrelated move with trip').status==='ok','Unrelated move allowed');
+const protectedReloc={...raceArgs,p_operation_id:randomUUID(),p_expected_version:racedBox.version,p_expected_node_version:racedNode.version,p_allocation_id:racedBox.allocations[0].id,p_from_node_id:racedNode.parentId,p_expected_revision:racedLayout.revision,p_destination_zone_id:'relocation-floor'};
+const protectedBefore=ok(await snapshotOf(owner),'Protected trip baseline');
+checked(ok(await reloc(owner,protectedReloc),'Trip-linked ancestor relocation').status==='conflict','Planned nested content protects ancestor relocation');
+checked(JSON.stringify(ok(await snapshotOf(owner),'Protected snapshot'))===JSON.stringify(protectedBefore),'Protected relocation leaves inventory unchanged');
+checked(JSON.stringify(ok(await read(owner,space),'Protected layout'))===JSON.stringify(racedLayout),'Protected relocation leaves layout unchanged');
+console.log('PASS: scoped cloud trip movement permits unrelated box, protects ancestor relocation and retains data');
 checked(ok(await moveContainer(owner,{...backArgs,p_expected_version:racedBox.version,p_expected_node_version:racedNode.version,p_allocation_id:racedBox.allocations[0].id,p_from_node_id:racedNode.parentId,p_to_node_id:floorNode}),'Trip protected').status==='conflict','Container movement blocked in trip workspace');
 console.log('PASS: container and relocation HTTP checks, nested contents, replay, concurrency and protected subtree; total '+(passed-beforeContainers));
