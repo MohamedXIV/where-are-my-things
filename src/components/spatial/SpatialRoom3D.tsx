@@ -74,7 +74,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
   try{
    setFailed(false);
    if(!Engine.isSupported())throw new Error('WebGL unavailable');
-   engine=new Engine(canvas,true,{preserveDrawingBuffer:false,stencil:false,loseContextOnDispose:true},false);
+   engine=new Engine(canvas,true,{preserveDrawingBuffer:false,stencil:false,loseContextOnDispose:false},false);
    engine.setHardwareScalingLevel(Math.max(1,window.devicePixelRatio/1.5));
    const result=createBabylonSpatialScene(engine,projection,latest.current.allowedLocations,canvas,highlightZoneId);
    scene=result.scene;
@@ -152,7 +152,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
     try{scene?.render();if(canvas.dataset.renderState!=='ready')canvas.dataset.renderState='ready';}catch(error){console.warn('Spatial 3D render failed',error);fail();}
    });
    resize();
-  }catch{fail();}
+  }catch(error){console.warn('Spatial 3D initialization failed',error);fail();}
   return ()=>{
    active=false;
    delete canvas.dataset.gizmo;
