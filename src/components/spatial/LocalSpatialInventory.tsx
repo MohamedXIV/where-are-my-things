@@ -15,11 +15,10 @@ interface Props {
  model:InventoryReadModel<Belonging,ContainmentNode>;
  searchRequest?:SpatialSearchRequest|null;
  searchRequestKey?:string;
- relocationDisabled?:boolean;
  transfer:{policy:PanelTransferPolicy;disabled:boolean;write:MoveWriter};
 }
 
-export function LocalSpatialInventory({model,transfer,searchRequest,searchRequestKey,relocationDisabled}:Props){
+export function LocalSpatialInventory({model,transfer,searchRequest,searchRequestKey}:Props){
  const spaceId=model.spaceId;
  const result=useLiveQuery(async()=>{
   try{return {scope:spaceId,doc:await readLocalSpatialDocument(spaceId),error:false};}
@@ -30,5 +29,5 @@ export function LocalSpatialInventory({model,transfer,searchRequest,searchReques
   if(useAppStore.getState().activeSpaceId!==spaceId)throw new Error('Workspace changed');
   await saveLocalSpatialDocument(spaceId,next,expectedRevision);
  }
- return <><SpatialWorkspace key={model.scope} model={model} document={ready?result.doc:null} ready={ready} loadError={ready&&result.error} canEdit mode="local" save={save} transfer={transfer} searchRequest={searchRequest} searchRequestKey={searchRequestKey} renderPhoto={(item,name)=><PhotoSurface key={item.photos[0]?.thumbUrl||item.photos[0]?.dataUrl||'empty'} src={item.photos[0]?.thumbUrl||item.photos[0]?.dataUrl} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>{ready&&result.doc&&!result.error&&<LocalContainerRelocation model={model} document={result.doc} disabled={transfer.disabled||!!relocationDisabled}/>}</>;
+ return <><SpatialWorkspace key={model.scope} model={model} document={ready?result.doc:null} ready={ready} loadError={ready&&result.error} canEdit mode="local" save={save} transfer={transfer} searchRequest={searchRequest} searchRequestKey={searchRequestKey} renderPhoto={(item,name)=><PhotoSurface key={item.photos[0]?.thumbUrl||item.photos[0]?.dataUrl||'empty'} src={item.photos[0]?.thumbUrl||item.photos[0]?.dataUrl} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>{ready&&result.doc&&!result.error&&<LocalContainerRelocation model={model} document={result.doc} disabled={transfer.disabled} policy={transfer.policy}/>}</>;
 }

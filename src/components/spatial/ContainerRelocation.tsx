@@ -1,13 +1,18 @@
 import {useMemo,useState} from 'react';
+import type {PanelTransferPolicy} from '../../domain/locationInventory';
+import {tripRelocationAllowed} from '../../domain/localTripPanelPolicy';
 import type {SpatialDocument} from '../../domain/spatialDocument';
 import {relocationOptions,type RelocationRequest,type RelocationModel} from '../../domain/spatialContainerRelocation';
 import {useAppStore} from '../../store/useAppStore';
 import {Button} from '../ui/button';
 
-export function ContainerRelocation({model,document,disabled,write}:{model:RelocationModel;document:SpatialDocument;disabled:boolean;write:(request:RelocationRequest)=>Promise<void>}){
+export function ContainerRelocation({model,document,disabled,write,policy}:{model:RelocationModel;document:SpatialDocument;disabled:boolean;policy?:PanelTransferPolicy;write:(request:RelocationRequest)=>Promise<void>}){
  const language=useAppStore(s=>s.language);
  const ar=language==='ar';
- const options=useMemo(()=>relocationOptions(model,document),[model,document]);
+ const options=useMemo(()=>relocationOptions(model,document).flatMap(o=>{
+  const destinations=o.destinations.filter(d=>!policy||(!!d.zone.locationId&&tripRelocationAllowed(policy,o.item.id,d.request.sourceId,d.zone.locationId)));
+  return destinations.length?[{...o,destinations}]:[];
+ }),[model,document,policy]);
  const [itemId,setItem]=useState(''),[zoneId,setZone]=useState(''),[draft,setDraft]=useState<RelocationRequest|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(false);
  const selected=options.find(o=>o.item.id===itemId);
  const target=selected?.destinations.find(d=>d.zone.id===zoneId);

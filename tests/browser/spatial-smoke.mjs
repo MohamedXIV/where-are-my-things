@@ -544,12 +544,46 @@ try{
  assert.deepEqual(afterTravelMove.trips,unpacked.trips);
  assert.deepEqual(afterTravelMove.belongings.find(b=>b.id==='fixture-content'),unpacked.belongings.find(b=>b.id==='fixture-content'));
  console.log('PASS: unrelated panel movement in trip workspace, linked items and return locations protected');
+
+ // Author a second unrelated portable container in the same trip workspace.
+ await page.evaluate(async spaceId=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  try{await new Promise((resolve,reject)=>{
+   const tx=db.transaction(['nodes','belongings','spatialDocuments'],'readwrite'),now=new Date().toISOString();
+   tx.objectStore('nodes').add({id:'trip-free-box',name:'Unrelated portable box',spaceId,parentId:'fixture-source',kind:'container',locationType:'box',tags:[],version:1,createdAt:now,updatedAt:now});
+   tx.objectStore('belongings').add({id:'trip-free-box-item',name:'Unrelated portable box',spaceId,category:'other',tags:[],trackingMode:'individual',totalQuantity:1,isContainer:true,containerNodeId:'trip-free-box',photos:[],allocations:[{id:'trip-free-box-allocation',nodeId:'fixture-source',state:'stored',quantity:1}],version:1,createdAt:now,updatedAt:now});
+   const store=tx.objectStore('spatialDocuments'),req=store.get('relocation-layout');
+   req.onsuccess=()=>{const d=req.result;store.put({...d,revision:d.revision+1,furniture:[...d.furniture,{id:'trip-free-model',roomId:'room-source',templateId:'box-v1',name:'Unrelated portable box',position:{x:2,y:0,z:2},dimensions:{width:0.5,depth:0.35,height:0.3},yawDegrees:0}],zones:[...d.zones,{id:'trip-free-inside',name:'Free box inside',kind:'interior',anchor:{kind:'furniture',furnitureId:'trip-free-model'},position:{x:0,y:0.15,z:0},locationId:'trip-free-box'}]});};
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+  });}finally{db.close();}
+ },fixtureId);
+ // Raw IndexedDB fixture writes bypass Dexie live-query invalidation; reload explicitly.
+ await page.reload();
+ const tripRelocation=page.getByLabel('Relocation container');
+ await tripRelocation.locator('option[value="trip-free-box-item"]').waitFor({state:'attached'});
+ assert.equal(await tripRelocation.locator('option[value="fixture-box-item"]').count(),0,'ancestor of planned trip content must not relocate');
+ await tripRelocation.selectOption('trip-free-box-item');
+ await page.getByLabel('Relocation destination').selectOption('target-floor');
+ const beforeTripRelocation=await readWorkspace(fixtureId);
+ await button('Review relocation').click();await button('Confirm relocation').click();
+ await page.waitForFunction(async()=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  try{return await new Promise((resolve,reject)=>{const r=db.transaction('nodes').objectStore('nodes').get('trip-free-box');r.onsuccess=()=>resolve(r.result?.parentId==='fixture-target');r.onerror=()=>reject(r.error);});}finally{db.close();}
+ });
+ const afterTripRelocation=await readWorkspace(fixtureId);
+ assert.deepEqual(afterTripRelocation.trips,beforeTripRelocation.trips);
+ assert.deepEqual(afterTripRelocation.belongings.find(b=>b.id==='fixture-content'),beforeTripRelocation.belongings.find(b=>b.id==='fixture-content'));
+ assert.equal(afterTripRelocation.spatialDocuments[0].revision,beforeTripRelocation.spatialDocuments[0].revision+1);
+ assert.equal(afterTripRelocation.spatialDocuments[0].furniture.find(f=>f.id==='trip-free-model').roomId,'room-target');
+ assert.deepEqual(afterTripRelocation.spatialDocuments[0].zones,beforeTripRelocation.spatialDocuments[0].zones);
+ assert.equal(afterTripRelocation.belongings.find(b=>b.id==='trip-free-box-item').allocations[0].nodeId,'fixture-target');
+ console.log('PASS: unrelated atomic spatial relocation in trip workspace; protected ancestor absent and trip unchanged');
  // Direct item detail path must not bypass the scoped trip policy.
  await page.goto(base+'/items/fixture-content');
  await button('Move').click();
  await page.locator('#move-destination').selectOption('fixture-target');
  const beforeLegacy=await readWorkspace(fixtureId);
- await button('Confirm move').click();
+ await button('Confirm Move').click();
  await page.getByRole('alert').filter({hasText:'Use the existing packing workflow'}).waitFor();
  assert.deepEqual(await readWorkspace(fixtureId),beforeLegacy,'legacy dialog rejection is write-free');
  await button('Cancel').click();
@@ -557,7 +591,7 @@ try{
  await page.goto(base+'/items/trip-unrelated-item');
  await button('Move').click();
  await page.locator('#move-destination').selectOption('fixture-source');
- await button('Confirm move').click();
+ await button('Confirm Move').click();
  await page.waitForFunction(async()=>{
   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
   try{return await new Promise((resolve,reject)=>{const r=db.transaction('belongings').objectStore('belongings').get('trip-unrelated-item');r.onsuccess=()=>resolve(r.result?.allocations[0].nodeId==='fixture-source');r.onerror=()=>reject(r.error);});}finally{db.close();}
