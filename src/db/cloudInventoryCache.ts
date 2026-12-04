@@ -1,6 +1,6 @@
 import Dexie,{type Table} from 'dexie';
 import type {InventorySnapshot,PendingInventory} from '../services/inventoryService';
-import {parsePendingSpatialEdit,spatialReplayState,type PendingSpatialEdit} from '../domain/pendingSpatialEdit';
+import {parsePendingSpatialEdit,spatialReplayState,canArchiveSpatialEdit,type PendingSpatialEdit} from '../domain/pendingSpatialEdit';
 import type {SpatialDocument} from '../domain/spatialDocument';
 import {photoQueue} from './cloudPhotoQueue';
 import {assertConflictArchive,photoCommand,type CloudCommand,type QueueRow} from '../domain/cloudQueue';
@@ -59,6 +59,15 @@ export const cloudInventoryCache={
   await photoQueue.resolve(actorId,p);
  },
  listArchives:(actorId:string,spaceId:string)=>withDb(actorId,db=>db.archives.where('spaceId').equals(spaceId).toArray()),
+ markRejected:(actorId:string,spaceId:string,expectedId:string)=>withDb(actorId,db=>db.transaction('rw',db.spatialDrafts,async()=>{
+  const existing=await db.spatialDrafts.get(spaceId);
+  if(!existing)throw new Error('Spatial draft changed');
+  const row=parsePendingSpatialEdit(existing,actorId,spaceId);
+  if(row.id!==expectedId)throw new Error('Spatial draft changed');
+  const rejected:PendingSpatialEdit={...row,rejection:'22023'};
+  await db.spatialDrafts.put(rejected);
+  return rejected;
+ })),
  archiveConflict:(actorId:string,spaceId:string,expectedIds:string[],archiveId:string)=>withDb(actorId,db=>db.transaction('rw',db.commands,db.archives,async()=>{
   const rows=await list(db,spaceId);
   assertConflictArchive(rows,expectedIds);
@@ -104,7 +113,7 @@ export const cloudSpatialDrafts={
   const existing=await db.spatialDrafts.get(spaceId);
   if(!existing)throw new Error('Spatial draft changed');
   const row=parsePendingSpatialEdit(existing,actorId,spaceId);
-  if(row.id!==expectedId||spatialReplayState(row,server)!=='conflict')throw new Error('Refresh conflict before archiving');
+  if(row.id!==expectedId||!canArchiveSpatialEdit(row,server))throw new Error('Refresh conflict before archiving');
   await db.spatialDraftArchives.add(row);
   await db.spatialDrafts.delete(spaceId);
  })),
