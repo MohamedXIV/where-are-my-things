@@ -139,6 +139,34 @@ await refused(await object(editor,pending.path,'POST',jpeg),'Existing token cann
 denied(await rpc(editor,'photo_finalize',{...actorArgs(editor,space),p_photo_id:pendingId}),'Downgraded finalize');
 console.log('PASS: '+(passed-beforePhotos)+' private binary Storage checks, including exact bytes and live role downgrade');
 
+const beforeRevoke=passed;
+const revokeArgs=(who,id,mode)=>({...actorArgs(who,space),p_item_id:item,p_photo_id:id,p_mode:mode});
+const revokePhoto=(who,id,mode)=>rpc(who,'photo_revoke',revokeArgs(who,id,mode));
+denied(await revokePhoto(viewer,photoId,'delete'),'Viewer delete denied');
+denied(await revokePhoto(outsider,photoId,'delete'),'Foreign delete denied');
+checked(!(await rpc(null,'photo_revoke',revokeArgs(owner,photoId,'delete'))).ok,'Anonymous delete denied');
+checked(ok(await revokePhoto(owner,photoId,'cancel'),'Cancel finalized').status==='conflict','Cancel never removes ready photo');
+checked(ok(await revokePhoto(owner,pendingId,'cancel'),'Cancel pending as owner').status==='revoked','Owner can cancel downgraded editor reservation');
+checked(ok(await revokePhoto(owner,pendingId,'cancel'),'Retry cancel').status==='revoked','Cancel replay idempotent');
+ok(await rpc(owner,'set_family_member_role',{p_space_id:space,p_user_id:editor.id,p_role:'editor'}),'Restore editor');
+await refused(await object(editor,pending.path,'POST',jpeg),'Revoked reservation cannot upload');
+denied(await rpc(editor,'photo_reserve',{...actorArgs(editor,space),p_item_id:item,p_photo_id:pendingId,p_byte_size:jpeg.length}),'Revoked reservation cannot reopen','22023');
+denied(await rpc(editor,'photo_finalize',{...actorArgs(editor,space),p_photo_id:pendingId}),'Revoked reservation cannot finalize','22023');
+denied(await revokePhoto(editor,photoId,'delete'),'Editor cannot delete another actor photo');
+checked(ok(await revokePhoto(owner,photoId,'delete'),'Revoke ready pair').status==='revoked','Ready pair revoked');
+checked(ok(await revokePhoto(owner,photoId,'delete'),'Retry revoke').status==='revoked','Revoke replay idempotent');
+for(const who of [owner,editor,viewer])for(const path of [objectPath,thumbPath])await refused(await object(who,path),'Revoked pair inaccessible');
+checked(ok(await list(owner),'Revoked list').length===0,'Revoked pair omitted');
+const previewsAfter=ok(await rpc(owner,'workspace_snapshot',actorArgs(owner,space)),'Revoked preview snapshot');
+checked(!previewsAfter.photoPreviews.some(p=>p.photoId===photoId),'Revoked preview omitted');
+denied(await rpc(owner,'photo_reserve_pair',reserveArgs(owner)),'Revoked ready path never reused','22023');
+denied(await finalize(owner),'Revoked ready receipt cannot finalize','22023');
+// The privileged Storage API (not DELETE FROM storage.objects) must eventually remove these bytes.
+const retained=await object({token:service},objectPath,'GET',undefined,{apikey:service});
+checked(retained.ok&&Buffer.from(await retained.arrayBuffer()).equals(jpeg),'Revocation is not physical erasure');
+console.log('PASS: '+(passed-beforeRevoke)+' private photo revocation checks; physical cleanup remains separate');
+
+
 const beforeOpenings=passed;
 const previous=ok(await read(owner,space),'Read old document');
 checked(!Object.hasOwn(previous,'openings'),'Old shape unchanged');
