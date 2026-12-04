@@ -513,6 +513,39 @@ try{
  assert.equal(unpacked.movements.length,packed.movements.length+1);
  console.log('PASS: real packing and unpacking conserve quantity; competing reservation rejects without any writes');
 
+ // Keep the trip active; add unrelated records and verify scoped panel protections.
+ await page.evaluate(async spaceId=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  try{await new Promise((resolve,reject)=>{
+   const tx=db.transaction('belongings','readwrite'),now=new Date().toISOString();
+   tx.objectStore('belongings').add({id:'trip-unrelated-item',name:'Unrelated scarf',spaceId,category:'other',tags:[],trackingMode:'individual',totalQuantity:1,isContainer:false,photos:[],allocations:[{id:'trip-unrelated-allocation',nodeId:'fixture-source',state:'stored',quantity:1}],version:1,createdAt:now,updatedAt:now});
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+  });}finally{db.close();}
+ },fixtureId);
+ await page.goto(base+'/locations');
+ const travelPanels=page.getByRole('region',{name:'Inventory panels'});
+ await travelPanels.getByLabel('Choose location').selectOption('fixture-source');await button('Open').click();
+ await travelPanels.getByLabel('Choose location').selectOption('fixture-inner');await button('Open').click();
+ const sourceTravel=travelPanels.getByRole('article',{name:/Source room$/});
+ const innerTravel=travelPanels.getByRole('article',{name:/Nested pouch$/});
+ await innerTravel.getByText('Fixture sweaters',{exact:true}).waitFor();
+ assert.equal(await innerTravel.getByRole('button',{name:'Drag or choose destination: Fixture sweaters'}).count(),0);
+ assert.equal(await sourceTravel.getByRole('button',{name:'Drag or choose destination: Fixture box'}).count(),0);
+ await sourceTravel.getByRole('button',{name:'Drag or choose destination: Unrelated scarf'}).click();
+ const travelDest=travelPanels.getByLabel('Destination',{exact:true});
+ assert.equal(await travelDest.locator('option[value="pack-bag-a"]').count(),0);
+ assert.equal(await travelDest.locator('option[value="fixture-inner"]').count(),0);
+ await travelDest.selectOption('fixture-target');await button('Confirm move').click();
+ await page.waitForFunction(async()=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  try{return await new Promise((resolve,reject)=>{const r=db.transaction('belongings').objectStore('belongings').get('trip-unrelated-item');r.onsuccess=()=>resolve(r.result?.allocations[0].nodeId==='fixture-target');r.onerror=()=>reject(r.error);});}finally{db.close();}
+ });
+ const afterTravelMove=await readWorkspace(fixtureId);
+ assert.deepEqual(afterTravelMove.trips,unpacked.trips);
+ assert.deepEqual(afterTravelMove.belongings.find(b=>b.id==='fixture-content'),unpacked.belongings.find(b=>b.id==='fixture-content'));
+ console.log('PASS: unrelated panel movement in trip workspace, linked items and return locations protected');
+
+
 
  await page.locator('#desktop-space-select').selectOption(originalId);
  await page.goto(base+'/locations');

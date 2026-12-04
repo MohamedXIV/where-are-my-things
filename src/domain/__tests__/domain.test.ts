@@ -1,3 +1,4 @@
+import {localTripPanelPolicy} from '../localTripPanelPolicy';
 import {planContainerRelocation,relocationOptions} from '../spatialContainerRelocation';
 import {createCoalescedRefresh} from '../coalescedRefresh';
 import {containerIdentity,containerDestinationAllowed} from '../containerTransfer';
@@ -1401,4 +1402,17 @@ test('spatial container relocation validates exact versions, portable model and 
  assert.throws(()=>planContainerRelocation(model,{...doc,zones:[...doc.zones,{...doc.zones[1],id:'duplicate-floor'}]},request),/Ambiguous/);
  assert.throws(()=>planContainerRelocation(model,{...doc,furniture:[{...doc.furniture[0],templateId:'wardrobe-v1'}]},request));
  assert.equal(relocationOptions(localInventoryReadModel('space-1',[{...item,version:2}],nodes),doc)[0].destinations[0].request.itemVersion,2);
+});
+
+test('trip panel policy permits unrelated transfers while protecting bags, planned items and ancestor containers',()=>{
+ const now='2026-12-04T00:00:00Z';
+ const nodes=['root','outer','bag','pouch','return','free','target'].map(id=>({id,name:id,spaceId:'s',parentId:id==='root'?null:id==='bag'?'outer':id==='pouch'?'bag':'root',kind:(['outer','bag','pouch','free'].includes(id)?'container':'location') as 'container'|'location',locationType:'box' as const,tags:[],version:1,createdAt:now,updatedAt:now}));
+ const items=['outer','bag','pouch','free','packed','planned','loose'].map(id=>({id,name:id,spaceId:'s',category:'other' as const,tags:[],trackingMode:'individual' as const,totalQuantity:1,isContainer:['outer','bag','pouch','free'].includes(id),containerNodeId:['outer','bag','pouch','free'].includes(id)?id:undefined,photos:[],allocations:[{id:id+'-a',nodeId:id==='packed'?'pouch':id==='planned'?'return':nodes.find(n=>n.id===id)?.parentId??'root',state:'stored' as const,quantity:1}],version:1,createdAt:now,updatedAt:now}));
+ const trip:import('../types').Trip={id:'t',spaceId:'s',name:'Trip',destination:'Away',departureDate:now,travelers:[],status:'upcoming',bags:[{id:'b',containerNodeId:'bag',label:'Bag'}],entries:[{id:'e',belongingId:'packed',quantity:1,state:'packed',tripBagId:'b',previousNodeId:'return'},{id:'f',belongingId:'planned',quantity:1,state:'planned'}],version:1,createdAt:now,updatedAt:now};
+ const policy=localTripPanelPolicy('s',[trip],items,nodes);
+ for(const id of ['outer','bag','pouch','packed','planned'])assert.ok(policy.blockedItemIds.has(id),id);
+ for(const id of ['bag','pouch','return'])assert.ok(policy.blockedNodeIds.has(id),id);
+ assert.ok(!policy.blockedItemIds.has('free')&&!policy.blockedItemIds.has('loose')&&!policy.blockedNodeIds.has('target'));
+ assert.equal(localTripPanelPolicy('s',[{...trip,bags:[{id:'b',containerNodeId:'missing',label:'Missing'}]}],items,nodes).allowContainers,false);
+ assert.equal(localTripPanelPolicy('s',[{...trip,deletedAt:now}],items,nodes).blockedItemIds.size,0);
 });
