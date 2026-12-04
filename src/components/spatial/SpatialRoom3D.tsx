@@ -20,8 +20,9 @@ interface Props{
  interactive:boolean;
  highlightZoneId?:string|null;
  onFallback:()=>void;
+ registerDropPicker?:(picker:((canvas:HTMLCanvasElement,x:number,y:number)=>string|null)|null)=>void;
 }
-export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowedLocations,openLocation,language,interactive,onFallback,highlightZoneId}:Props){
+export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowedLocations,openLocation,language,interactive,onFallback,highlightZoneId,registerDropPicker}:Props){
  const canvasRef=useRef<HTMLCanvasElement>(null);
  const resetCamera=useRef<(()=>void)|null>(null);
  const [powerSaving,setPowerSaving]=useState(true);
@@ -71,6 +72,14 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
     if(roomId)latest.current.onFocus({kind:'room',roomId});
     else if(furnitureId)latest.current.onFocus({kind:'object',furnitureId});
    });
+   registerDropPicker?.((target,x,y)=>{
+    if(!active||target!==canvas||canvas.dataset.renderState!=='ready'||!latest.current.interactive)return null;
+    const rect=canvas.getBoundingClientRect();
+    if(x<rect.left||x>=rect.right||y<rect.top||y>=rect.bottom||!rect.width||!rect.height)return null;
+    const hit=result.scene.pick(x-rect.left,y-rect.top,mesh=>result.markerLocations.has(mesh.id));
+    const id=hit?.pickedMesh?.id;
+    return id&&result.markerLocations.has(id)?id.slice('zone:'.length):null;
+   });
    engine.onContextLostObservable.add(fail);
    if(typeof ResizeObserver!=='undefined'){observer=new ResizeObserver(resize);observer.observe(canvas);}
    window.addEventListener('resize',resize);
@@ -89,10 +98,11 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
   }catch{fail();}
   return ()=>{
    active=false;
+   registerDropPicker?.(null);
    resetCamera.current=null;intersection?.disconnect();observer?.disconnect();window.removeEventListener('resize',resize);
    engine?.stopRenderLoop();scene?.dispose();engine?.dispose();
   };
- },[projection,allowedKey,highlightZoneId]);
+ },[projection,allowedKey,highlightZoneId,registerDropPicker]);
  if(!projection)return <div className="p-4 text-sm text-ink-muted">{t.empty}</div>;
  if(projection.overBudget)return <div className="p-4 space-y-2"><p role="alert">{t.large}</p><Button type="button" onClick={onFallback}>{t.back}</Button></div>;
  return <div className="h-full min-h-[320px] flex flex-col rounded-xl bg-canvas overflow-hidden">
@@ -109,7 +119,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
    {failed&&<div className="absolute inset-0 grid place-content-center p-3 gap-2"><p role="alert">{t.failed}</p><Button type="button" onClick={onFallback}>{t.back}</Button></div>}
   </div>
   {interactive&&<div className="shrink-0 max-h-28 overflow-auto p-2 flex flex-wrap gap-1" aria-label={t.zones}>
-   {projection.zones.map(zone=>zone.locationId&&allowedLocations.has(zone.locationId)&&<Button key={zone.id} type="button" size="sm" variant={zone.id===highlightZoneId?"primary":"outline"} onClick={()=>openLocation(zone.locationId!)}>{zoneLabels.get(zone.id)??zone.name}</Button>)}
+   {projection.zones.map(zone=>zone.locationId&&allowedLocations.has(zone.locationId)&&<Button key={zone.id} data-spatial-drop-zone={zone.id} type="button" size="sm" variant={zone.id===highlightZoneId?"primary":"outline"} onClick={()=>openLocation(zone.locationId!)}>{zoneLabels.get(zone.id)??zone.name}</Button>)}
   </div>}
  </div>;
 }
