@@ -208,5 +208,33 @@ try{
  for(let i=0;i<50;i++){const allocations=await stored();if(allocations.some(a=>a.nodeId===destination&&a.quantity===1)){assert.equal(allocations.reduce((sum,a)=>sum+a.quantity,0),1);moved=true;break;}await new Promise(r=>setTimeout(r,100));}
  assert.equal(moved,true,'confirmed world transfer must reach server');
  console.log('PASS: real 2D marker drag opens quantity confirmation and preserves server allocation integrity');
+ // Narrow layout retains the desktop window session; only presentation changes.
+ await restarted.setViewportSize({width:390,height:844});
+ await panelsOwner.getByLabel('Choose location',{exact:true}).selectOption(destination);
+ await button(restarted,'Open').click();
+ const switcher=panelsOwner.getByRole('group',{name:'Open inventory windows'});
+ const shelf=panelsOwner.getByRole('article',{name:'Browser shelf'});
+ await shelf.getByText('Browser passport',{exact:true}).waitFor();
+ await sourcePanel.waitFor({state:'detached'});
+ await switcher.getByRole('button',{name:'Show inventory panel: Browser drawer'}).click();
+ await sourcePanel.waitFor();await shelf.waitFor({state:'detached'});
+ await button(restarted,'Compare two').click();
+ await shelf.waitFor();await sourcePanel.waitFor();
+ await button(restarted,'Single panel').click();
+ await shelf.waitFor({state:'detached'});
+ await switcher.getByRole('button',{name:'Show inventory panel: Browser shelf'}).click();
+ await shelf.waitFor();await sourcePanel.waitFor({state:'detached'});
+ await shelf.getByRole('button',{name:'Drag or choose destination: Browser passport'}).click();
+ await panelsOwner.getByLabel('Destination',{exact:true}).selectOption(node);
+ assert.equal((await stored())[0].nodeId,destination);
+ await button(restarted,'Confirm move').click();
+ let returned=false;
+ for(let i=0;i<50;i++){const allocations=await stored();if(allocations.some(a=>a.nodeId===node&&a.quantity===1)){assert.equal(allocations.reduce((sum,a)=>sum+a.quantity,0),1);returned=true;break;}await new Promise(r=>setTimeout(r,100));}
+ assert.equal(returned,true,'mobile chooser must transfer to another open but hidden panel');
+ await restarted.getByRole('button',{name:'التبديل إلى العربية'}).filter({visible:true}).click();
+ await restarted.waitForFunction(()=>document.documentElement.dir==='rtl');
+ assert.equal(await restarted.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'mobile RTL overflow');
+ console.log('PASS: narrow single/compare panels, hidden destination transfer, and RTL width');
+
  assert.deepEqual(errors,[]);
 }finally{await browser.close();}
