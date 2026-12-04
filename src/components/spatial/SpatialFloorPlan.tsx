@@ -1,5 +1,6 @@
 import type { SpatialDocument, GroundPoint } from '../../domain/spatialDocument';
 import { APARTMENT_FOCUS, spatialFocusSlice, resolveSpatialFocus, type SpatialFocus } from '../../domain/spatialFocus';
+import { SPATIAL_PALETTE as PALETTE } from '../../domain/spatialPresentation';
 import { spatialZoneLabel } from '../../domain/spatialLabels';
 import { furnitureParts, FURNITURE_COLORS } from '../../domain/furnitureCatalog';
 import { roomFootprint, furnitureFootprint, zoneWorldPosition, spatialGeometryIndex, furnitureWorldPosition, rotateGround } from '../../domain/spatialGeometry';
@@ -56,7 +57,7 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
     <h3 className="px-3 pt-2 font-semibold text-sm">{title}</h3>
     <svg viewBox={[x,z,width,height].join(' ')} className="w-full flex-1 min-h-0 min-h-[240px]" aria-label={title}>
       {footprints.map(({room,vertices})=><g key={room.id}>
-        <polygon points={points(vertices)} fill={room.kind==='corridor'?'#d0cabd':'#ece4d6'} stroke="#756a5e" strokeWidth={PLAN_STYLE.roomStroke}
+        <polygon points={points(vertices)} fill={room.kind==='corridor'?PALETTE.corridor:PALETTE.floor} stroke={PALETTE.outline} strokeWidth={PLAN_STYLE.roomStroke}
           role={interactive&&focus.kind==='apartment'&&onFocus?'button':undefined} tabIndex={interactive&&focus.kind==='apartment'&&onFocus?0:undefined} aria-label={name(room)}
           onClick={()=>{if(interactive&&focus.kind==='apartment')onFocus?.({kind:'room',roomId:room.id});}}
           onKeyDown={e=>{if(interactive&&focus.kind==='apartment'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onFocus?.({kind:'room',roomId:room.id});}}}><title>{name(room)}</title></polygon>
@@ -71,7 +72,7 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
       </g>)}
       {zones.map(({zone,position,locationId})=><g key={zone.id}>
         {locationId&&zone.id===highlightZoneId&&<circle cx={position.x} cy={position.z} r={PLAN_STYLE.zoneRadius*2.3} fill="#f6b73c" fillOpacity={0.35} stroke="#bd7415" strokeWidth={PLAN_STYLE.furnitureStroke} pointerEvents="none"/>}
-        <circle cx={position.x} cy={position.z} r={locationId&&zone.id===highlightZoneId?PLAN_STYLE.zoneRadius*1.4:PLAN_STYLE.zoneRadius} fill={locationId?(zone.id===highlightZoneId?'#bd7415':'#167b76'):'#a4a4a4'} stroke="white" strokeWidth={PLAN_STYLE.furnitureStroke}
+        <circle cx={position.x} cy={position.z} r={locationId&&zone.id===highlightZoneId?PLAN_STYLE.zoneRadius*1.4:PLAN_STYLE.zoneRadius} fill={locationId?(zone.id===highlightZoneId?PALETTE.highlight:PALETTE.linked) :PALETTE.unlinked} stroke="white" strokeWidth={PLAN_STYLE.furnitureStroke}
           data-spatial-drop-zone={interactive&&locationId?zone.id:undefined} role={interactive&&locationId?'button':undefined} tabIndex={interactive&&locationId?0:undefined} aria-label={spatialZoneLabel(doc,zone,language,index)}
           className={interactive&&locationId?'cursor-pointer focus-visible:stroke-black':''}
           onClick={()=>{if(interactive&&locationId)openLocation(locationId);}}
