@@ -31,6 +31,7 @@ export interface PanelTransferDraft {
   allocationId: string;
   sourceNodeId: string;
   destinationNodeId: string;
+  destinationZoneId?: string;
   quantity: number;
 }
 

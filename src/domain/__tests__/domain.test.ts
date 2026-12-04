@@ -1,3 +1,4 @@
+import {worldStorageTargets,resolveWorldStorageTarget,worldTransferStillValid} from '../spatialTransfer';
 import {createFurniturePreview} from '../../components/spatial/babylonFurnitureTransform';
 import {newPendingSpatialEdit,parsePendingSpatialEdit,spatialReplayState,canArchiveSpatialEdit,isSpatialValidationRejection} from '../pendingSpatialEdit';
 import {translateFurniture,resizeFurniture,rotateFurniture,resizeFurnitureHeight,MANIPULATION} from '../spatialManipulation';
@@ -1072,4 +1073,20 @@ test('3D preview moves and rotates furniture plus its zones without changing sav
   assert.equal(createFurniturePreview(result.scene,projection,doc,'missing'),null);
   result.scene.dispose();
  }finally{engine.dispose();}
+});
+
+test('world drop resolves only visible authorized linked zones and rejects rebound or protected destinations',()=>{
+ const doc=spatialFixture();
+ const policy={blockedNodeIds:new Set<string>(),blockedItemIds:new Set<string>()};
+ const targets=worldStorageTargets(doc,'s',APARTMENT_FOCUS,new Set(['drawer']));
+ assert.deepEqual(targets,[{zoneId:'zone',nodeId:'drawer'}]);
+ assert.deepEqual(worldStorageTargets(doc,'foreign',APARTMENT_FOCUS,new Set(['drawer'])),[]);
+ assert.deepEqual(worldStorageTargets(doc,'s',APARTMENT_FOCUS,new Set()),[]);
+ assert.equal(resolveWorldStorageTarget(targets,'zone','drawer',policy),null);
+ assert.equal(resolveWorldStorageTarget(targets,'zone','other',{...policy,blockedNodeIds:new Set(['drawer'])}),null);
+ const draft={scope:'actor/s',itemId:'item',version:1,allocationId:'allocation',sourceNodeId:'other',destinationNodeId:'drawer',destinationZoneId:'zone',quantity:1};
+ assert.equal(worldTransferStillValid(draft,targets,policy),true);
+ assert.equal(worldTransferStillValid(draft,[{zoneId:'zone',nodeId:'new-drawer'}],policy),false);
+ assert.equal(worldTransferStillValid(draft,[],policy),false);
+ assert.equal(worldTransferStillValid(draft,targets,{...policy,blockedNodeIds:new Set(['drawer'])}),false);
 });

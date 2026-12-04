@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { generateUuid } from '../../db/dexie';
 import { newSpatialDocument } from '../../domain/spatialEdits';
 import { APARTMENT_FOCUS, resolveSpatialFocus, type SpatialFocus } from '../../domain/spatialFocus';
+import { worldStorageTargets } from '../../domain/spatialTransfer';
 import { resolveSpatialSearch, type SpatialSearchRequest } from '../../domain/spatialSearch';
 import type { SpatialDocument } from '../../domain/spatialDocument';
 import type { InventoryReadModel } from '../../domain/inventoryReadModel';
@@ -53,6 +54,9 @@ export function SpatialWorkspace<T extends WorkspaceItem,N extends SearchNode>({
  const [error,setError]=useState(false);
  const lock=useRef(false);
  const allowed=useMemo(()=>new Set(model.nodesMap.keys()),[model.nodesMap]);
+ const dropPicker=useRef<((canvas:HTMLCanvasElement,x:number,y:number)=>string|null)|null>(null);
+ const registerDropPicker=useCallback((picker:typeof dropPicker.current)=>{dropPicker.current=picker;},[]);
+ const worldTargets=useMemo(()=>show&&(!build||!canEdit)?worldStorageTargets(doc,spaceId,focus,allowed):[],[doc,spaceId,focus,allowed,show,build,canEdit]);
  const [dismissedKey,setDismissedKey]=useState<string|undefined>(undefined);
  const activeRequest=searchRequest?.scope===model.scope&&searchRequestKey!==dismissedKey?searchRequest:null;
  const target=useMemo(()=>ready&&activeRequest?resolveSpatialSearch(model,doc,activeRequest):null,[ready,model,doc,activeRequest]);
@@ -108,7 +112,7 @@ export function SpatialWorkspace<T extends WorkspaceItem,N extends SearchNode>({
    <Button type="button" size="sm" variant="outline" onClick={()=>setDismissedKey(searchRequestKey)}>{searchCopy.clear}</Button>
   </div>}
   {doc&&build&&canEdit&&<SpatialBuildControls key={doc.id} document={doc} nodes={model.nodes} language={language} save={save} writeBlocked={writeBlocked}/>}
-  <LocationInventoryPanels model={model} reveal={target&&searchRequestKey?{key:searchRequestKey,nodeId:target.request.nodeId,itemId:target.request.itemId}:undefined} transfer={{...transfer,disabled:transfer.disabled||(build&&canEdit)}} renderPhoto={renderPhoto}
-    renderWorkspace={doc&&show?(openLocation)=>renderer==='3d'&&doc.rooms.length>0?<SpatialRendererBoundary language={language} onFallback={fallback}><Suspense fallback={<p role="status" className="p-4 text-sm text-ink-muted">{viewCopy.loading}</p>}><SpatialRoom3D document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build||!canEdit} edit={build&&canEdit?{blocked:writeBlocked,save}:undefined} onFallback={fallback}/></Suspense></SpatialRendererBoundary>:<SpatialFloorPlan document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build}/>:undefined}/>
+  <LocationInventoryPanels model={model} reveal={target&&searchRequestKey?{key:searchRequestKey,nodeId:target.request.nodeId,itemId:target.request.itemId}:undefined} transfer={{...transfer,disabled:transfer.disabled||(build&&canEdit)}} renderPhoto={renderPhoto} worldDrop={worldTargets.length?{targets:worldTargets,pickCanvas:(canvas,x,y)=>dropPicker.current?.(canvas,x,y)??null}:undefined}
+    renderWorkspace={doc&&show?(openLocation)=>renderer==='3d'&&doc.rooms.length>0?<SpatialRendererBoundary language={language} onFallback={fallback}><Suspense fallback={<p role="status" className="p-4 text-sm text-ink-muted">{viewCopy.loading}</p>}><SpatialRoom3D document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build||!canEdit} edit={build&&canEdit?{blocked:writeBlocked,save}:undefined} registerDropPicker={registerDropPicker} onFallback={fallback}/></Suspense></SpatialRendererBoundary>:<SpatialFloorPlan document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build}/>:undefined}/>
  </div>;
 }

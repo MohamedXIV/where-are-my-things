@@ -28,8 +28,8 @@ for(const [u,role] of [[editor,'editor'],[viewer,'viewer']]){
  const invite=await rpc(owner,'create_space_invite',{p_space_id:space,p_email:u.email,p_role:role});
  await rpc(u,'accept_space_invite',{p_token:invite.token});
 }
-const node=randomUUID(),item=randomUUID();
-for(const [id,kind,name,parent] of [[node,'node','Browser drawer',null],[item,'item','Browser passport',node]]){
+const node=randomUUID(),item=randomUUID(),destination=randomUUID();
+for(const [id,kind,name,parent] of [[node,'node','Browser drawer',null],[item,'item','Browser passport',node],[destination,'node','Browser shelf',null]]){
  await rpc(owner,'inventory_create',{...args(owner,space),p_operation_id:randomUUID(),p_entity_id:id,p_kind:kind,p_name:name,p_node_id:parent,p_quantity:1});
 }
 const read=()=>rpc(owner,'read_spatial_document',args(owner,space));
@@ -170,5 +170,43 @@ try{
  assert.equal(await v.getByText(/Located belonging:.*Browser passport/).count(),0);
  assert.equal(await v.locator('svg[aria-label="2D floor plan"]').count(),0);
  console.log('PASS: workspace switch clears previous layout, search intent and inventory window');
+ // A second storage location is linked to a distinct room marker. The drop
+ // must open confirmation, not change the allocation before approval.
+ const targetZone=randomUUID();
+ await rpc(owner,'save_spatial_document',{...args(owner,space),p_expected_revision:9,p_document:{...doc,revision:10,zones:[...doc.zones,{id:targetZone,name:'Drop shelf',kind:'ground',anchor:{kind:'room',roomId:doc.rooms[0].id},position:{x:2,y:0,z:2},locationId:destination}]}});
+ await restarted.setViewportSize({width:1440,height:2600});
+ await button(restarted,'Refresh layout').click();await ready(restarted);
+ await button(restarted,'Inventory mode').click();
+ await button(restarted,'Docked panels').click();
+ const panelsOwner=restarted.getByRole('region',{name:'Inventory panels'});
+ await panelsOwner.getByLabel('Choose location',{exact:true}).selectOption(node);
+ await button(restarted,'Open').click();
+ const sourcePanel=panelsOwner.getByRole('article',{name:'Browser drawer'});
+ const handle=sourcePanel.getByRole('button',{name:'Drag or choose destination: Browser passport'});
+ const marker=restarted.locator('svg[aria-label="2D floor plan"] [data-spatial-drop-zone="'+targetZone+'"]');
+ await handle.scrollIntoViewIfNeeded();await marker.scrollIntoViewIfNeeded();
+ const start=await handle.boundingBox(),end=await marker.boundingBox();assert.ok(start&&end);
+ const startX=start.x+start.width/2,startY=start.y+start.height/2,endX=end.x+end.width/2,endY=end.y+end.height/2;
+ const hit=(x,y)=>restarted.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);return {tag:el?.tagName,zone:el?.closest('[data-spatial-drop-zone]')?.getAttribute('data-spatial-drop-zone'),label:el?.closest('button')?.getAttribute('aria-label'),width:innerWidth,height:innerHeight};},{x,y});
+ assert.equal((await hit(startX,startY)).label,'Drag or choose destination: Browser passport','source must be visible and hit-testable');
+ assert.equal((await hit(endX,endY)).zone,targetZone,'destination must be visible and hit-testable');
+ await restarted.mouse.move(start.x+start.width/2,start.y+start.height/2);
+ await restarted.mouse.down();
+ await restarted.mouse.move(start.x+start.width/2+12,start.y+start.height/2,{steps:3});
+ await restarted.mouse.move(end.x+end.width/2,end.y+end.height/2,{steps:20});
+ try{
+  await restarted.locator('[data-world-drop-over="true"]').waitFor({timeout:5000});
+ }catch(error){console.log('World drop pointer diagnostic:',await hit(endX,endY));throw error;}
+ finally{await restarted.mouse.up();}
+ await button(restarted,'Confirm move').waitFor();
+ assert.equal(await panelsOwner.getByLabel('Destination',{exact:true}).inputValue(),destination);
+ const inventory=()=>rpc(owner,'workspace_snapshot',args(owner,space));
+ const stored=async()=> (await inventory()).items.find(i=>i.id===item).allocations;
+ assert.equal((await stored())[0].nodeId,node);
+ await button(restarted,'Confirm move').click();
+ let moved=false;
+ for(let i=0;i<50;i++){const allocations=await stored();if(allocations.some(a=>a.nodeId===destination&&a.quantity===1)){assert.equal(allocations.reduce((sum,a)=>sum+a.quantity,0),1);moved=true;break;}await new Promise(r=>setTimeout(r,100));}
+ assert.equal(moved,true,'confirmed world transfer must reach server');
+ console.log('PASS: real 2D marker drag opens quantity confirmation and preserves server allocation integrity');
  assert.deepEqual(errors,[]);
 }finally{await browser.close();}
