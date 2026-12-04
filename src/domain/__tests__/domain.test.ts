@@ -1,3 +1,4 @@
+import {createCoalescedRefresh} from '../coalescedRefresh';
 import {containerIdentity,containerDestinationAllowed} from '../containerTransfer';
 import {compartmentReveal,resolveCompartmentZone} from '../compartmentReveal';
 import {editOpening,removeOpening,wallPoint,wallSegments} from '../spatialOpenings';
@@ -1313,4 +1314,20 @@ test('whole-container panel transfer validates exact node version, tree and spat
  assert.equal(containerIdentity(duplicate,item,'source',policy),null);
  const corrupt=localInventoryReadModel('space-1',[item],nodes.map(n=>n.id==='dest'?{...n,parentId:'dest'}:n));
  assert.equal(containerDestinationAllowed(corrupt,identity,'source','dest',policy),false);
+});
+
+test('refresh gate coalesces reconnect signals and never queues writes',()=>{
+ const gate=createCoalescedRefresh();
+ assert.equal(gate.acquire('write'),true);
+ assert.equal(gate.acquire('write'),false);
+ assert.equal(gate.acquire('refresh'),false);
+ assert.equal(gate.acquire('refresh'),false);
+ assert.equal(gate.release(),true);
+ assert.equal(gate.acquire('refresh'),true);
+ assert.equal(gate.acquire('refresh'),false);
+ assert.equal(gate.consumeRefresh(),true);
+ assert.equal(gate.busy,true);
+ assert.equal(gate.consumeRefresh(),false);
+ assert.equal(gate.release(),false);
+ assert.equal(gate.busy,false);
 });
