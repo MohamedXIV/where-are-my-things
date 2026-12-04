@@ -90,7 +90,7 @@ export function SpatialFurnitureEditor({document:doc,language,save,writeBlocked=
   <svg ref={svg} viewBox={[minX,minZ,maxX-minX,maxZ-minZ].join(' ')} className="w-full h-[320px] rounded-xl bg-canvas touch-none select-none" aria-label={t.move}
     onPointerMove={update} onPointerUp={e=>finish(e,false)} onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)}>
    <rect x={room.origin.x} y={room.origin.z} width={room.dimensions.width} height={room.dimensions.depth} fill="#ece4d6" stroke="#8e8170" strokeWidth={handleRadius/3}/>
-   {shown.map(f=><polygon key={f.id} points={points(furnitureFootprint(room,f))} fill={FURNITURE_COLORS[furnitureTemplate(f.templateId)?.parts[0]?.color??'wood']} stroke={f.id===draft?.id?'#167b76':'#826044'} strokeWidth={f.id===draft?.id?handleRadius/2:handleRadius/5}
+   {shown.map(f=><polygon key={f.id} points={points(furnitureFootprint(room,f))} fill={furniturePartColor(f,furnitureTemplate(f.templateId)?.parts[0]?.color??'wood')} stroke={f.id===draft?.id?'#167b76':'#826044'} strokeWidth={f.id===draft?.id?handleRadius/2:handleRadius/5}
     role="button" tabIndex={busy||stale||!!draft&&draft.id!==f.id?-1:0} aria-label={name(f)} className="cursor-move"
     onPointerDown={e=>{if(!draft||draft.id===f.id)start(e,f,'move');}} onKeyDown={e=>{if(!draft&&(e.key==='Enter'||e.key===' ')){e.preventDefault();select(f);}else if(draft?.id===f.id){
      const delta={x:e.key==='ArrowLeft'?-MANIPULATION.step:e.key==='ArrowRight'?MANIPULATION.step:0,z:e.key==='ArrowUp'?-MANIPULATION.step:e.key==='ArrowDown'?MANIPULATION.step:0};
