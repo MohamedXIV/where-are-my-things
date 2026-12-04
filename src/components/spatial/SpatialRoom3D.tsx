@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { GizmoManager } from '@babylonjs/core/Gizmos/gizmoManager';
 import { createFurniturePreview } from './babylonFurnitureTransform';
 import { editFurnitureTransform } from '../../domain/spatialDocument';
-import type { FurnitureTransform } from '../../domain/spatialManipulation';
+import { MANIPULATION, translateFurniture, rotateFurniture, type FurnitureTransform } from '../../domain/spatialManipulation';
 import { Select } from '../ui/input';
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents';
@@ -39,6 +39,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
  const saveLock=useRef(false);
  const [editError,setEditError]=useState(false);
  const [resetEpoch,setResetEpoch]=useState(0);
+ const applyPreview=useRef<((transform:FurnitureTransform)=>void)|null>(null);
  const canvasRef=useRef<HTMLCanvasElement>(null);
  const resetCamera=useRef<(()=>void)|null>(null);
  const [powerSaving,setPowerSaving]=useState(true);
@@ -113,6 +114,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
      }
      if(rot){rot.xGizmo.isEnabled=false;rot.zGizmo.isEnabled=false;}
      gizmos.attachToNode(preview.root);
+     applyPreview.current=preview.apply;
      canvas.dataset.gizmo=tool;
      let cancelled=false;
      const start=()=>{cancelled=false;setDragging(true);};
@@ -154,11 +156,20 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
   return ()=>{
    active=false;
    delete canvas.dataset.gizmo;
+   applyPreview.current=null;
    resetCamera.current=null;intersection?.disconnect();observer?.disconnect();window.removeEventListener('resize',resize);
    if(cancelGesture)canvas.removeEventListener('pointercancel',cancelGesture);
    gizmos?.dispose();engine?.stopRenderLoop();scene?.dispose();engine?.dispose();
   };
  },[projection,allowedKey,highlightZoneId,editId,tool,editBlocked,resetEpoch]);
+ function nudge(axis:'x'|'z'|'yaw',sign:number){
+  if(editBlocked||dragging||!editId||!applyPreview.current)return;
+  const item=doc.furniture.find(f=>f.id===editId);if(!item)return;
+  const base=draftRef.current?.revision===doc.revision&&draftRef.current.id===editId?draftRef.current.transform:item;
+  const transform=axis==='yaw'?rotateFurniture(base,sign*MANIPULATION.rotationStep):translateFurniture(base,{x:axis==='x'?sign*MANIPULATION.step:0,z:axis==='z'?sign*MANIPULATION.step:0},false);
+  applyPreview.current(transform);
+  const next={id:editId,revision:doc.revision,transform};draftRef.current=next;setDraft(next);setEditError(false);
+ }
  async function saveDraft(){
   if(!draft||!edit||editBlocked||dragging||saveLock.current)return;
   saveLock.current=true;setSaving(true);setEditError(false);
@@ -184,6 +195,9 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
      <Button type="button" size="sm" variant={tool==='rotate'?'primary':'outline'} disabled={!editId||dragging||editBlocked} onClick={()=>setTool('rotate')}>{editCopy.rotate}</Button>
      <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={snap} disabled={dragging||editBlocked} onChange={e=>setSnap(e.target.checked)}/>{editCopy.snap}</label>
      {draft&&<><Button type="button" size="sm" disabled={editBlocked||dragging} onClick={()=>void saveDraft()}>{editCopy.save}</Button><Button type="button" size="sm" variant="outline" disabled={saving||dragging} onClick={()=>{draftRef.current=null;setDraft(null);setResetEpoch(v=>v+1);setEditError(false);}}>{editCopy.discard}</Button></>}
+    </div>
+    <div className="flex flex-wrap gap-1" aria-label={language==='ar'?'تعديل بخطوات':'Step adjustments'}>
+     {(['x','z','yaw'] as const).flatMap(axis=>[-1,1].map(sign=><Button key={axis+sign} type="button" size="sm" variant="outline" disabled={!editId||dragging||editBlocked||failed} onClick={()=>nudge(axis,sign)}>{axis==='yaw'?(language==='ar'?'دوران':'Turn')+' '+(sign>0?'+':'−')+'15°':(language==='ar'?'تحريك':'Move')+' '+(sign>0?'+':'−')+axis.toUpperCase()}</Button>))}
     </div>
     <p className="text-xs text-ink-muted">{editCopy.hint}</p>
     {(stale||editError)&&<p role="alert" className="text-xs text-red-600">{stale?editCopy.stale:editCopy.error}</p>}
