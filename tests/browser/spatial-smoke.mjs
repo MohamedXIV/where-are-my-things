@@ -142,6 +142,16 @@ try{
  assert.equal(await button('Return to 2D').count(),0,'WebGL renderer fell back');
  assert.equal(await button('Reset camera').isEnabled(),true);
  await button('Docked panels').click();
+ const revealed=page.locator('canvas[data-render-state="ready"][data-compartment-reveal="'+zone.id+'"]');
+ await revealed.waitFor();
+ await page.locator('[data-compartment-zone="'+zone.id+'"]').waitFor();
+ await button('Close compartment preview').click();
+ await revealed.waitFor({state:'detached'});
+ await panel.waitFor();
+ await page.locator('[aria-label="Linked storage zones"] button[data-spatial-drop-zone="'+zone.id+'"]').click();
+ await revealed.waitFor();
+ assert.equal((await readLayout()).revision,6,'preview must not save the layout');
+ console.log('PASS: search drawer reveal, close and exact marker re-open without layout writes');
  await button('Orbit camera left').click();
  await button('Orbit camera right').click();
  await button('Top view').click();
@@ -152,6 +162,7 @@ try{
  await panel.waitFor();
  await button('2D').click();
  await panel.waitFor();
+ await page.locator('[data-compartment-zone="'+zone.id+'"]').waitFor();
  console.log('PASS: Chromium software WebGL canvas and retained inventory window across renderer switch');
  await page.reload();
  await revision(6);
