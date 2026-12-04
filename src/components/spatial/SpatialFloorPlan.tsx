@@ -69,7 +69,7 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
         const a=wallPoint(room,o.wall,o.offset),b=wallPoint(room,o.wall,o.offset+o.width);
         return <g key={o.id} data-spatial-opening={o.id} pointerEvents="none">
           <title>{name(o)}</title>
-          <line x1={a.x} y1={a.z} x2={b.x} y2={b.z} stroke={room.kind==='corridor'?PALETTE.corridor:PALETTE.floor} strokeWidth={PLAN_STYLE.roomStroke*3}/>
+          <rect x={Math.min(a.x,b.x)-(a.x===b.x?PLAN_STYLE.roomStroke*1.5:0)} y={Math.min(a.z,b.z)-(a.z===b.z?PLAN_STYLE.roomStroke*1.5:0)} width={Math.max(Math.abs(b.x-a.x),PLAN_STYLE.roomStroke*3)} height={Math.max(Math.abs(b.z-a.z),PLAN_STYLE.roomStroke*3)} fill={room.kind==='corridor'?PALETTE.corridor:PALETTE.floor}/>
           <line x1={a.x} y1={a.z} x2={b.x} y2={b.z} stroke={o.kind==='window'?'#4089a3':'#926d4e'} strokeWidth={PLAN_STYLE.roomStroke*1.5} strokeDasharray={o.kind==='door'?'0.09 0.06':undefined}/>
         </g>;
       })}
