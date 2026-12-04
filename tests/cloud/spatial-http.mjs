@@ -138,3 +138,34 @@ ok(await rpc(owner,'set_family_member_role',{p_space_id:space,p_user_id:editor.i
 await refused(await object(editor,pending.path,'POST',jpeg),'Existing token cannot upload after downgrade');
 denied(await rpc(editor,'photo_finalize',{...actorArgs(editor,space),p_photo_id:pendingId}),'Downgraded finalize');
 console.log('PASS: '+(passed-beforePhotos)+' private binary Storage checks, including exact bytes and live role downgrade');
+
+const beforeOpenings=passed;
+const previous=ok(await read(owner,space),'Read old document');
+checked(!Object.hasOwn(previous,'openings'),'Old shape unchanged');
+const door={id:'door-a',name:'Synthetic door',roomId:'room',kind:'door',wall:'minZ',offset:0.2,width:0.8,height:2,sill:0};
+const win={id:'window-a',name:'Synthetic window',roomId:'room',kind:'window',wall:'minZ',offset:1.4,width:0.8,height:0.7,sill:0.9};
+const candidate={...previous,revision:previous.revision+1,openings:[door,win]};
+for(const [label,openings] of [
+ ['Null openings',null],['Wrong type',{}],['Unknown room',[{...door,roomId:'foreign'}]],
+ ['Duplicate global id',[{...door,id:'zone'}]],['Duplicate opening id',[door,{...win,id:door.id}]],
+ ['Door sill',[{...door,sill:0.1}]],['Wall bounds',[{...door,offset:3.9}]],
+ ['Height bounds',[{...win,sill:2.5}]],['Overlap',[door,{...win,offset:0.5}]],
+ ['Unknown wall',[{...door,wall:'north'}]],['Invalid number',[{...door,width:'1'}]],
+ ['Unexpected property',[{...door,secret:true}]],
+ ['Room count limit',Array.from({length:17},(_,i)=>({...door,id:'many-'+i,offset:i*0.2,width:0.1}))],
+ ['Document count limit',Array.from({length:401},(_,i)=>({...door,id:'many-'+i}))]
+]){
+ denied(await save(owner,space,previous.revision,{...candidate,openings}),label,'22023');
+}
+denied(await save(viewer,space,previous.revision,candidate),'Viewer opening write');
+denied(await save(outsider,space,previous.revision,candidate),'Outsider opening write');
+checked(ok(await save(owner,space,previous.revision,candidate),'Owner openings save').openings.length===2,'Save openings');
+checked(ok(await save(owner,space,previous.revision,candidate),'Exact replay').revision===candidate.revision,'Opening replay');
+checked(ok(await read(viewer,space),'Viewer opening read').openings[1].id===win.id,'Viewer authorized read');
+const oldClient={...candidate,revision:candidate.revision+1};delete oldClient.openings;
+denied(await save(owner,space,candidate.revision,oldClient),'Legacy omission','22023');
+denied(await save(owner,space,candidate.revision,{...candidate,revision:candidate.revision+1,rooms:[{...candidate.rooms[0],dimensions:{width:1,depth:3,height:2.7}}]}),'Room shrink','22023');
+const cleared={...candidate,revision:candidate.revision+1,openings:[]};
+checked(ok(await save(owner,space,candidate.revision,cleared),'Explicit removal').openings.length===0,'Explicit empty array permitted');
+checked(ok(await read(owner,space),'Read final').zones[0].locationId===node,'Storage binding unchanged');
+console.log('PASS: '+(passed-beforeOpenings)+' wall opening HTTP checks, including legacy omission protection');
