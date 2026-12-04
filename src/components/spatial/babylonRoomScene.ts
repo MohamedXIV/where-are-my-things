@@ -9,6 +9,7 @@ import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
 import { SPATIAL_PALETTE as PALETTE, farCutawayWalls, type CutawaySide } from '../../domain/spatialPresentation';
 import { WALL_SIDES, wallLength, wallPoint, wallSegments } from '../../domain/spatialOpenings';
+import type { CompartmentReveal } from '../../domain/compartmentReveal';
 import type { SpatialRoomProjection, SpatialViewProjection } from '../../domain/spatialRoomProjection';
 
 const STYLE={floorThickness:0.12,wallThickness:0.08,wallHeightRatio:0.42,maxWallHeight:1.25,markerDiameter:0.15,markerSegments:8,minimumRadius:1.5,maximumRadiusFactor:4,initialRadiusFactor:1.6} as const;
@@ -100,6 +101,25 @@ export function createBabylonSpatialScene(engine:AbstractEngine,projection:Spati
    marker.renderingGroupId=highlighted?2:1;marker.isPickable=linked;
    if(linked&&zone.locationId)markerLocations.set(marker.id,zone.locationId);
   }
-  return {scene,camera,markerLocations,roomMeshes,furnitureMeshes};
+  // At most one temporary reveal. Restore the original face before replacing it.
+  let revealedFace:ReturnType<typeof box>|undefined, originalPosition:Vector3|undefined;
+  let revealMeshes:ReturnType<typeof box>[]=[];
+  const setCompartmentReveal=(reveal:CompartmentReveal|null)=>{
+   if(revealedFace&&originalPosition)revealedFace.position.copyFrom(originalPosition);
+   revealedFace=undefined;originalPosition=undefined;
+   for(const mesh of revealMeshes)mesh.dispose();
+   revealMeshes=[];
+   if(!reveal||markerLocations.get('zone:'+reveal.zoneId)!==reveal.nodeId)return false;
+   const face=scene.getMeshById(reveal.partId);
+   if(!face||!parts.some(p=>p.id===reveal.partId))return false;
+   if(reveal.kind==='drawer'){
+    revealedFace=face as ReturnType<typeof box>;
+    originalPosition=face.position.clone();
+    face.position.addInPlace(new Vector3(reveal.offset.x,reveal.offset.y,reveal.offset.z));
+   }
+   revealMeshes=reveal.boxes.map((b,i)=>box('compartment-reveal:'+i,new Vector3(b.position.x,b.position.y,b.position.z),b.size,b.color,b.yawRadians));
+   return true;
+  };
+  return {scene,camera,markerLocations,roomMeshes,furnitureMeshes,setCompartmentReveal};
  }catch(error){scene.dispose();throw error;}
 }
