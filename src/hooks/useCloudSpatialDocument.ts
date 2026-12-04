@@ -95,7 +95,7 @@ export function useCloudSpatialDocument(actorId:string,spaceId:string,enabled:bo
    if(again&&latest.current.visible&&navigator.onLine)void refresh();
   }
  },[gate,valid,refresh]);
- useEffect(()=>{active.current=true;return()=>{active.current=false;};},[scope,enabled]);
+ useEffect(()=>{active.current=true;if(current.current.scope!==scope||!enabled){const next=initial(scope);current.current=next;setState(next);setSaving(false);}return()=>{active.current=false;};},[scope,enabled]);
  useEffect(()=>{
   if(!enabled||!visible)return;
   void refresh();
@@ -109,7 +109,7 @@ export function useCloudSpatialDocument(actorId:string,spaceId:string,enabled:bo
  useEffect(()=>{if(enabled&&visible&&policy.canReplay&&navigator.onLine&&current.current.pending&&current.current.status==='pending')void refresh();},[enabled,visible,policy.canReplay,refresh]);
  const save=useCallback(async(next:SpatialDocument,expected:number|null)=>{
   const s=current.current;
-  if(!valid()||!latest.current.visible||!latest.current.policy.canStage||!s.loaded||s.pending||!['ready','offline','error'].includes(s.status)||!gate.acquire('write'))throw new Error('Cloud spatial save unavailable');
+  if(!valid()||s.scope!==scope||!latest.current.visible||!latest.current.policy.canStage||!s.loaded||s.pending||!['ready','offline','error'].includes(s.status)||!gate.acquire('write'))throw new Error('Cloud spatial save unavailable');
   setSaving(true);
   try{
    await exclusive(async()=>{
@@ -122,7 +122,7 @@ export function useCloudSpatialDocument(actorId:string,spaceId:string,enabled:bo
     if(valid()&&current.current.status==='denied')throw new Error('Layout access denied');
    });
   }finally{finishWrite();}
- },[actorId,spaceId,exclusive,reconcile,publish,valid,gate,finishWrite]);
+ },[actorId,spaceId,scope,exclusive,reconcile,publish,valid,gate,finishWrite]);
  const archiveConflict=useCallback(async()=>{
   const row=current.current.pending;
   if(!valid()||!row||!['conflict','rejected'].includes(current.current.status)||!navigator.onLine||!gate.acquire('write'))return;
