@@ -1,4 +1,4 @@
-import { furnitureParts, FURNITURE_COLORS } from './furnitureCatalog';
+import { furnitureParts, furniturePartColor } from './furnitureCatalog';
 import { furnitureWorldPosition, rotateGround, zoneWorldPosition, spatialGeometryIndex } from './spatialGeometry';
 import type { SpatialDocument, SpatialPoint } from './spatialDocument';
 
