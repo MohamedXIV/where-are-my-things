@@ -317,6 +317,35 @@ try{
  await button(restarted,'Inventory mode').click();
  await restarted.setViewportSize({width:390,height:844});
  console.log('PASS: cloud customization offline replay, explicit unbind before reduction, viewer palette and stable storage identity');
+ // Hold a real authenticated read response, commit a newer server revision, then
+ // send reconnect signals while the old response is still in flight.
+ await restarted.setViewportSize({width:1440,height:1100});
+ let releaseRead,arrivedRead;
+ const held=new Promise(resolve=>{releaseRead=resolve;});
+ const arrived=new Promise(resolve=>{arrivedRead=resolve;});
+ let reads=0;
+ const routePattern='**/rest/v1/rpc/read_spatial_document';
+ const holdFirst=async route=>{
+  reads++;
+  if(reads!==1){await route.continue();return;}
+  const response=await route.fetch();
+  arrivedRead();
+  await held;
+  await route.fulfill({response});
+ };
+ await restarted.route(routePattern,holdFirst);
+ try{
+  await button(restarted,'Refresh layout').click();
+  await Promise.race([arrived,new Promise((_,reject)=>setTimeout(()=>reject(Error('read not intercepted')),15000))]);
+  await rpc(owner,'save_spatial_document',{...args(owner,space),p_expected_revision:16,p_document:{...doc,revision:17,rooms:doc.rooms.map((r,i)=>i===0?{...r,name:'Reconnect refresh fixture'}:r)}});
+  await restarted.evaluate(()=>{for(let i=0;i<3;i++)window.dispatchEvent(new Event('online'));});
+  releaseRead();
+  await restarted.getByRole('option',{name:'Reconnect refresh fixture',exact:true}).first().waitFor({state:'attached'});
+  await ready(restarted);
+  assert.equal(reads,2,'busy reconnect signals must coalesce into one fresh read');
+ }finally{releaseRead();await restarted.unroute(routePattern,holdFirst);}
+ console.log('PASS: coalesced reconnect refresh reads newer layout after held response');
+ await restarted.setViewportSize({width:390,height:844});
  await restarted.getByRole('button',{name:'التبديل إلى العربية'}).filter({visible:true}).click();
  await restarted.waitForFunction(()=>document.documentElement.dir==='rtl');
  assert.equal(await restarted.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'mobile RTL overflow');

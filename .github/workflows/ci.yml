@@ -74,8 +74,6 @@ jobs:
           supabase start --help
           supabase status --help
           supabase init
-          supabase migration new --help
-          supabase migration new cloud_container_api_candidate < supabase/proposals/cloud_container_api.sql
           supabase start -x studio,imgproxy,realtime,postgres-meta,edge-runtime,logflare,vector,supavisor
       - name: Verify authenticated HTTP and competing revisions
         run: |

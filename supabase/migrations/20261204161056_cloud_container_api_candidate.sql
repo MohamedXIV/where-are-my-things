@@ -1,4 +1,4 @@
--- Candidate only. Generate a migration in the disposable CI stack; never apply to hosted automatically.
+-- Verified candidate in disposable CI #47372945954. Hosted rollout is separately gated.
 -- Keep privileged functions private and public wrappers invoker-only.
 create function app_private.assert_container_editor(p_actor_id uuid,p_space_id uuid) returns void
 language plpgsql set search_path='' as $$
