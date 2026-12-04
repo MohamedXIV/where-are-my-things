@@ -3,7 +3,7 @@ import { APARTMENT_FOCUS, spatialFocusSlice, resolveSpatialFocus, type SpatialFo
 import { SPATIAL_PALETTE as PALETTE } from '../../domain/spatialPresentation';
 import { wallPoint } from '../../domain/spatialOpenings';
 import { spatialZoneLabel } from '../../domain/spatialLabels';
-import { furnitureParts, FURNITURE_COLORS } from '../../domain/furnitureCatalog';
+import { furnitureParts, furniturePartColor } from '../../domain/furnitureCatalog';
 import { roomFootprint, furnitureFootprint, zoneWorldPosition, spatialGeometryIndex, furnitureWorldPosition, rotateGround } from '../../domain/spatialGeometry';
 
 const PLAN_STYLE = { margin: 0.35, minExtent: 1, zoneRadius: 0.13, roomStroke: 0.035, furnitureStroke: 0.025 } as const;
