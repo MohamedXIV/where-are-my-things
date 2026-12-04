@@ -166,6 +166,31 @@ const retained=await object({token:service},objectPath,'GET',undefined,{apikey:s
 checked(retained.ok&&Buffer.from(await retained.arrayBuffer()).equals(jpeg),'Revocation is not physical erasure');
 console.log('PASS: '+(passed-beforeRevoke)+' private photo revocation checks; physical cleanup remains separate');
 
+const beforeCleanup=passed;
+const cleanupList=(who,limit=50)=>request('/rest/v1/rpc/revoked_photo_cleanup_batch',{key:who?.key??anon,token:who?.token,body:{p_limit:limit}});
+for(const who of [owner,editor,viewer,outsider,null])checked(!(await cleanupList(who)).ok,'Ordinary users cannot enumerate cleanup paths');
+const serviceActor={key:service,token:service};
+const manifest=ok(await cleanupList(serviceActor),'Cleanup manifest');
+checked(manifest.length===1&&manifest[0].photoId===photoId&&manifest[0].paths.length===2,'Only revoked existing pair selected');
+const {cleanRevokedPhotos}=await import('../../scripts/clean-revoked-photos.mjs');
+let removed=0;
+const cleanupPorts={
+ list:async limit=>ok(await cleanupList(serviceActor,limit),'Load cleanup batch'),
+ remove:async paths=>{
+  const response=await request('/storage/v1/object/space-photos',{key:service,token:service,method:'DELETE',body:{prefixes:paths}});
+  ok(response,'Remove revoked objects via Storage API');removed+=paths.length;
+ }
+};
+const cleaned=await cleanRevokedPhotos(cleanupPorts);
+checked(cleaned.requestedPaths===2&&removed===2,'Cleanup requests exact pair');
+checked(ok(await cleanupList(serviceActor),'After cleanup manifest').length===0,'Deleted objects no longer listed');
+checked((await cleanRevokedPhotos(cleanupPorts)).requestedPaths===0&&removed===2,'Empty repeat performs no deletion');
+for(const path of [objectPath,thumbPath])await refused(await object({token:service},path,'GET',undefined,{apikey:service}),'Deleted bytes absent even for service role');
+denied(await rpc(owner,'photo_reserve_pair',reserveArgs(owner)),'Cleanup does not release revoked identity','22023');
+await assert.rejects(()=>cleanRevokedPhotos({list:async()=>[{photoId,spaceId:space,itemId:item,paths:['arbitrary.jpg']}],remove:async()=>{throw Error('must not remove');}}),/Invalid cleanup path/);
+console.log('PASS: '+(passed-beforeCleanup)+' service-only physical photo cleanup checks');
+
+
 
 const beforeOpenings=passed;
 const previous=ok(await read(owner,space),'Read old document');

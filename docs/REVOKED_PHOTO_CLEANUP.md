@@ -1,0 +1,5 @@
+# Revoked photo storage cleanup — stacked candidate
+
+Depends on #91. Service-role-only bounded manifest joins immutable revoked rows to existing exact canonical paths in the private bucket. A server-only maintenance primitive validates the entire batch before requesting Storage API removal. It never accepts arbitrary client paths, grants no user deletion policy, and does not modify storage.objects using SQL. HTTP fixture checks physical absence with service credentials, ordinary-user denial, idempotent empty repeat and tombstone retention. No production worker, schedule or quota release: in-flight late uploads require recurring reconciliation and retention policy; no automatic cleanup of unknown legacy orphans. Never expose service role credentials in the client. CI disposable only.
+
+CI #47415894253 passed 12 service-only physical cleanup checks. CLI-generated migration filename: 20261204201103_revoked_photo_cleanup_candidate.sql. Re-run combined stack with canonical migration and Android foundation.
