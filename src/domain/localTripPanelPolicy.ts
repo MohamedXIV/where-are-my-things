@@ -25,29 +25,34 @@ export function localTripPanelPolicy(spaceId:string,trips:readonly Trip[],items:
   for(const a of chain)protectedAncestors.add(a);
   return true;
  }
- const bagRoots=new Set<string>();
+ const protectedRoots=new Set<string>();
  for(const trip of trips){
   if(trip.spaceId!==spaceId||trip.deletedAt)continue;
   for(const bag of trip.bags){
    if(byNode.get(bag.containerNodeId)?.kind!=='container'||!protect(bag.containerNodeId))return fail();
-   bagRoots.add(bag.containerNodeId);
+   protectedRoots.add(bag.containerNodeId);
   }
   for(const entry of trip.entries){
    if(entry.previousNodeId){if(!protect(entry.previousNodeId))return fail();blockedNodeIds.add(entry.previousNodeId);}
    if(!entry.belongingId)continue;
    const item=byItem.get(entry.belongingId);if(!item)return fail();
    blockedItemIds.add(item.id);
-   if(item.containerNodeId&&!protect(item.containerNodeId))return fail();
+   if(item.containerNodeId){if(!protect(item.containerNodeId))return fail();protectedRoots.add(item.containerNodeId);}
    for(const a of item.allocations){if(a.nodeId&&!protect(a.nodeId))return fail();}
   }
  }
- if(bagRoots.size)for(const node of liveNodes){
+ if(protectedRoots.size)for(const node of liveNodes){
   const chain=ancestors(node.id);if(!chain)return fail();
-  if([...bagRoots].some(id=>chain.has(id)))blockedNodeIds.add(node.id);
+  if([...protectedRoots].some(id=>chain.has(id)))blockedNodeIds.add(node.id);
  }
  for(const item of liveItems){
   if(item.containerNodeId&&(protectedAncestors.has(item.containerNodeId)||blockedNodeIds.has(item.containerNodeId)))blockedItemIds.add(item.id);
   if(item.allocations.some(a=>a.nodeId&&blockedNodeIds.has(a.nodeId)))blockedItemIds.add(item.id);
  }
  return {allowContainers:true,blockedNodeIds,blockedItemIds};
+}
+
+/** Relocation is a physical container transfer, even when its layout is updated atomically. */
+export function tripRelocationAllowed(policy:PanelTransferPolicy,itemId:string,sourceId:string,destinationId:string){
+ return policy.allowContainers===true&&!policy.blockedItemIds.has(itemId)&&!policy.blockedNodeIds.has(sourceId)&&!policy.blockedNodeIds.has(destinationId);
 }

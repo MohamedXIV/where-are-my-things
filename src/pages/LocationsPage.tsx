@@ -39,7 +39,6 @@ export function LocationsPage() {
   const tripGate = useLiveQuery(async () => ({scope: activeSpaceId, trips: (await db.trips.where('spaceId').equals(activeSpaceId).toArray()).filter(trip=>!trip.deletedAt)}), [activeSpaceId]);
   const panelPolicy = useMemo(()=>localTripPanelPolicy(activeSpaceId,tripGate?.trips??[],panelModel?.items??[],panelModel?.nodes??[]),[activeSpaceId,tripGate,panelModel]);
   const panelDisabled = tripGate?.scope !== activeSpaceId || !panelModel;
-  const relocationDisabled=panelDisabled||!!tripGate?.trips.length;
   async function writePanelMove(request: MoveRequest) {
     if (panelDisabled || request.fromState!=='stored' || request.toState!=='stored' || !request.fromNodeId || !request.toNodeId || request.fromNodeId===request.toNodeId) throw new Error('Panel transfer unavailable');
     await db.transaction('rw', [db.trips,db.nodes,db.belongings,db.movements,db.syncOutbox,db.spatialDocuments], async()=>{
@@ -316,7 +315,7 @@ export function LocationsPage() {
         </div>
       )}
 
-      {panelModel && <LocalSpatialInventory key={panelModel.scope} model={panelModel} searchRequest={searchRequest} searchRequestKey={location.key} relocationDisabled={relocationDisabled} transfer={{policy:panelPolicy,disabled:panelDisabled,write:writePanelMove}} />}
+      {panelModel && <LocalSpatialInventory key={panelModel.scope} model={panelModel} searchRequest={searchRequest} searchRequestKey={location.key} transfer={{policy:panelPolicy,disabled:panelDisabled,write:writePanelMove}} />}
 
       {tripGate?.scope===activeSpaceId && tripGate.trips.length>0 && <p className="text-xs text-ink-muted">{language==='ar'?'المقتنيات والحاويات المرتبطة بالرحلات محمية؛ استخدم واجهة التعبئة لها.':'Trip-linked items and containers are protected; use the packing workflow for them.'}</p>}
 

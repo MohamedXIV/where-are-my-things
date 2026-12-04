@@ -1,0 +1,3 @@
+# Local trip-aware spatial relocation candidate
+
+Use the existing scoped trip transfer policy for physical+model relocation. Filter eligible containers and ground destinations in UI and recheck current trips/items/nodes inside the same Dexie transaction as the relocation. Protect descendants of explicitly trip-referenced containers as well as bag trees. Unrelated relocations may proceed, trip-linked movements still use packing workflows; cloud parity and legacy movement paths remain separate. Browser test candidate verifies unrelated relocation with active trip and protected ancestor exclusion. Pending CI.
