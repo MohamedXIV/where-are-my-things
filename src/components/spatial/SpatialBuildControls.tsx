@@ -29,9 +29,10 @@ interface Props{
  document:SpatialDocument;
  nodes:readonly SearchNode[];
  language:Language;
+ writeBlocked?:boolean;
  save:(next:SpatialDocument, expectedRevision:number)=>Promise<void>;
 }
-export function SpatialBuildControls({document:doc,nodes,language,save}:Props){
+export function SpatialBuildControls({document:doc,nodes,language,save,writeBlocked=false}:Props){
  const t=copy[language];
  const [draft,setDraft]=useState<Draft|null>(null);
  const [visual,setVisual]=useState(false);
@@ -57,7 +58,7 @@ export function SpatialBuildControls({document:doc,nodes,language,save}:Props){
  const pos=room?{...room.origin,y:0}:furniture?.position??zone?.position??{x:0,y:0,z:0};
 
  async function submit(e:FormEvent<HTMLFormElement>){
-  e.preventDefault();if(!draft||stale||lock.current)return;
+  e.preventDefault();if(!draft||stale||writeBlocked||lock.current)return;
   const data=new FormData(e.currentTarget);
   const str=(key:string)=>String(data.get(key)??'').trim();
   const num=(key:string)=>Number(str(key));
@@ -88,22 +89,22 @@ export function SpatialBuildControls({document:doc,nodes,language,save}:Props){
   <p className="text-xs text-ink-muted">{t.tip}</p>
   {!draft&&<div className="flex flex-wrap gap-2">
    <Button type="button" size="sm" variant={!visual?'primary':'outline'} onClick={()=>setVisual(false)}>{language==='ar'?'التعديل الدقيق':'Precise forms'}</Button>
-   <Button type="button" size="sm" variant={visual?'primary':'outline'} disabled={!doc.rooms.length} onClick={()=>setVisual(true)}>{language==='ar'?'التعديل البصري':'Visual furniture editor'}</Button>
+   <Button type="button" size="sm" variant={visual?'primary':'outline'} disabled={writeBlocked||!doc.rooms.length} onClick={()=>setVisual(true)}>{language==='ar'?'التعديل البصري':'Visual furniture editor'}</Button>
   </div>}
-  {visual&&!draft?<SpatialFurnitureEditor document={doc} language={language} save={save}/>:!draft?<div className="space-y-2">
+  {visual&&!draft?<SpatialFurnitureEditor document={doc} language={language} save={save} writeBlocked={writeBlocked}/>:!draft?<div className="space-y-2">
    <label className="block text-xs space-y-1"><span>{libraryCopy.template}</span><Select value={templateId} onChange={e=>setTemplateId(e.target.value)}>{FURNITURE_CATALOG.map(t=><option key={t.id} value={t.id}>{language==='ar'?t.nameAr:t.name} · {t.slots.length}</option>)}</Select></label>
    <div className="flex flex-wrap gap-2">
-    <Button type="button" size="sm" onClick={()=>open('room')}>{t.add} {t.room}</Button>
-    <Button type="button" size="sm" variant="outline" disabled={!doc.rooms.length} onClick={()=>open('furniture')}>{t.add} {t.furniture}</Button>
-    <Button type="button" size="sm" variant="outline" disabled={!doc.rooms.length} onClick={()=>open('zone')}>{t.add} {t.zone}</Button>
+    <Button type="button" size="sm" disabled={writeBlocked} onClick={()=>open('room')}>{t.add} {t.room}</Button>
+    <Button type="button" size="sm" variant="outline" disabled={writeBlocked||!doc.rooms.length} onClick={()=>open('furniture')}>{t.add} {t.furniture}</Button>
+    <Button type="button" size="sm" variant="outline" disabled={writeBlocked||!doc.rooms.length} onClick={()=>open('zone')}>{t.add} {t.zone}</Button>
    </div>
    {all.length>0&&<div className="flex gap-2">
     <Select aria-label={t.edit} value={chosen?selection:''} onChange={e=>setSelection(e.target.value)}><option value="">{t.choose}</option>{all.map(({kind,row})=><option key={row.id} value={row.id}>{t[kind]}: {rowName(row)}</option>)}</Select>
-    <Button type="button" disabled={!chosen} variant="outline" onClick={()=>chosen&&open(chosen.kind,chosen.row.id)}>{t.edit}</Button>
+    <Button type="button" disabled={writeBlocked||!chosen} variant="outline" onClick={()=>chosen&&open(chosen.kind,chosen.row.id)}>{t.edit}</Button>
    </div>}
   </div>:<form key={draft.kind+':'+draft.id} onSubmit={submit} className="space-y-3">
    <h4 className="text-sm font-semibold">{existing?t.edit:t.add} {t[draft.kind]}</h4>
-   <fieldset disabled={busy||stale} className="space-y-3">
+   <fieldset disabled={busy||stale||writeBlocked} className="space-y-3">
     <div className="grid gap-2 sm:grid-cols-2">
      <label className="text-xs space-y-1"><span>{t.name}</span><Input name="name" defaultValue={existing?.name??template?.name??''} required maxLength={SPATIAL_LIMITS.labelLength}/></label>
      <label className="text-xs space-y-1"><span>{t.nameAr}</span><Input name="nameAr" defaultValue={existing?.nameAr??template?.nameAr??''} maxLength={SPATIAL_LIMITS.labelLength}/></label>
@@ -132,7 +133,7 @@ export function SpatialBuildControls({document:doc,nodes,language,save}:Props){
     </div>}
    </fieldset>
    {(error||stale)&&<p role="alert" className="text-sm text-red-600">{stale?t.conflict:t.error}</p>}
-   <div className="flex gap-2"><Button type="submit" disabled={busy||stale}>{t.save}</Button><Button type="button" variant="outline" disabled={busy} onClick={()=>setDraft(null)}>{t.cancel}</Button></div>
+   <div className="flex gap-2"><Button type="submit" disabled={busy||stale||writeBlocked}>{t.save}</Button><Button type="button" variant="outline" disabled={busy} onClick={()=>setDraft(null)}>{t.cancel}</Button></div>
   </form>}
  </section>;
 }

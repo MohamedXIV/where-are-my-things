@@ -25,6 +25,7 @@ interface Props<T extends WorkspaceItem,N extends SearchNode>{
  ready:boolean;
  loadError:boolean;
  canEdit:boolean;
+ writeBlocked?:boolean;
  mode:'local'|'cloud';
  save:(next:SpatialDocument,expectedRevision:number|null)=>Promise<void>;
  renderPhoto:(item:T,name:string)=>ReactNode;
@@ -34,7 +35,7 @@ interface Props<T extends WorkspaceItem,N extends SearchNode>{
 }
 
 /** Shared presentation; persistence and authorization belong to the caller. Key by model.scope. */
-export function SpatialWorkspace<T extends WorkspaceItem,N extends SearchNode>({model,document:input,ready,loadError,canEdit,mode,save,renderPhoto,transfer,searchRequest,searchRequestKey}:Props<T,N>){
+export function SpatialWorkspace<T extends WorkspaceItem,N extends SearchNode>({model,document:input,ready,loadError,canEdit,writeBlocked=false,mode,save,renderPhoto,transfer,searchRequest,searchRequestKey}:Props<T,N>){
  const language=useAppStore(s=>s.language),spaceId=model.spaceId;
  const t=language==='ar'?{title:'المخطط المكاني (محلي)',create:'إنشاء مخطط',name:'مخطط المنزل',show:'إظهار المخطط',hide:'إخفاء المخطط',build:'وضع البناء',inventory:'وضع المقتنيات',error:'تعذّر تحميل المخطط أو حفظه. حدّث الصفحة وحاول مجددًا.',local:'المخطط محفوظ على هذا الجهاز ويُضمّن في النسخة الاحتياطية.'}:{title:'Spatial layout (local)',create:'Create layout',name:'Home layout',show:'Show floor plan',hide:'Hide floor plan',build:'Build mode',inventory:'Inventory mode',error:'Could not load or save the layout. Refresh and try again.',local:'The layout is stored on this device and included in backups.'};
  const doc=ready&&input?.spaceId===spaceId?input:null;
@@ -70,7 +71,7 @@ export function SpatialWorkspace<T extends WorkspaceItem,N extends SearchNode>({
  const locatedItem=target&&model.items.find(i=>i.id===target.request.itemId);
  const highlightZoneId=target?.request.zoneId??null;
  async function create(){
-  if(!ready||doc||loadError||!canEdit||lock.current)return;
+  if(!ready||doc||loadError||!canEdit||writeBlocked||lock.current)return;
   lock.current=true;setBusy(true);setError(false);
   try{await save(newSpatialDocument(spaceId,generateUuid(),t.name),null);setShow(true);setBuild(true);}
   catch{setError(true);}
@@ -81,7 +82,7 @@ export function SpatialWorkspace<T extends WorkspaceItem,N extends SearchNode>({
    <h2 className="font-semibold">{mode==='local'?t.title:language==='ar'?'المخطط المكاني المشترك':'Shared spatial layout'}</h2>
    <p className="text-xs text-ink-muted">{mode==='local'?t.local:language==='ar'?'مخطط مساحة العمل المشتركة.':'Shared workspace layout.'}</p>
    {(error||loadError)&&<p role="alert" className="text-sm text-red-600">{t.error}</p>}
-   {ready&&!loadError&&!doc&&canEdit&&<Button type="button" disabled={busy} onClick={()=>void create()}>{t.create}</Button>}
+   {ready&&!loadError&&!doc&&canEdit&&<Button type="button" disabled={busy||writeBlocked} onClick={()=>void create()}>{t.create}</Button>}
    {doc&&<div className="flex flex-wrap gap-2">
     <Button type="button" size="sm" variant="outline" onClick={()=>{setShow(!show);if(show)setBuild(false);}}>{show?t.hide:t.show}</Button>
     <Button type="button" size="sm" variant={renderer==='2d'?'primary':'outline'} aria-pressed={renderer==='2d'} onClick={()=>{setShow(true);setRenderer('2d');}}>2D</Button>
@@ -106,7 +107,7 @@ export function SpatialWorkspace<T extends WorkspaceItem,N extends SearchNode>({
    {target&&!target.focus&&<p className="text-xs text-ink-muted">{searchCopy.fallback}</p>}
    <Button type="button" size="sm" variant="outline" onClick={()=>setDismissedKey(searchRequestKey)}>{searchCopy.clear}</Button>
   </div>}
-  {doc&&build&&canEdit&&<SpatialBuildControls key={doc.id} document={doc} nodes={model.nodes} language={language} save={save}/>}
+  {doc&&build&&canEdit&&<SpatialBuildControls key={doc.id} document={doc} nodes={model.nodes} language={language} save={save} writeBlocked={writeBlocked}/>}
   <LocationInventoryPanels model={model} reveal={target&&searchRequestKey?{key:searchRequestKey,nodeId:target.request.nodeId,itemId:target.request.itemId}:undefined} transfer={{...transfer,disabled:transfer.disabled||(build&&canEdit)}} renderPhoto={renderPhoto}
     renderWorkspace={doc&&show?(openLocation)=>renderer==='3d'&&doc.rooms.length>0?<SpatialRendererBoundary language={language} onFallback={fallback}><Suspense fallback={<p role="status" className="p-4 text-sm text-ink-muted">{viewCopy.loading}</p>}><SpatialRoom3D document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build||!canEdit} onFallback={fallback}/></Suspense></SpatialRendererBoundary>:<SpatialFloorPlan document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build}/>:undefined}/>
  </div>;

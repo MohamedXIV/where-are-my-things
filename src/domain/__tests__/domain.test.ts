@@ -1,3 +1,4 @@
+import {newPendingSpatialEdit,parsePendingSpatialEdit,spatialReplayState} from '../pendingSpatialEdit';
 import {translateFurniture,resizeFurniture,rotateFurniture,resizeFurnitureHeight,MANIPULATION} from '../spatialManipulation';
 import {spatialGeometryIndex} from '../spatialGeometry';
 import {spatialZoneLabel} from '../spatialLabels';
@@ -988,4 +989,35 @@ test('cloud visual search separates authorized actor scope from persisted worksp
  assert.equal(resolveSpatialSearch(otherActor,doc,target.request),null);
  assert.equal(resolveSpatialSearch(otherSpace,doc,target.request),null);
  assert.equal(spatialSearchTargets(otherSpace,doc,'item')[0].request.zoneId,null);
+});
+
+test('pending spatial edit requires exact scope and valid one-step revision',()=>{
+ const current=spatialFixture();
+ const next=editFurnitureTransform(current,1,'desk',translateFurniture(current.furniture[0],{x:0.5,z:0},false));
+ const row=newPendingSpatialEdit('actor','s','pending',now,current,next,1,new Set(['drawer']));
+ assert.equal(row.expectedRevision,1);
+ assert.deepEqual(parsePendingSpatialEdit(row,'actor','s'),row);
+ assert.throws(()=>parsePendingSpatialEdit(row,'other','s'),/scope/);
+ assert.throws(()=>parsePendingSpatialEdit(row,'actor','other'),/scope/);
+ assert.throws(()=>parsePendingSpatialEdit({...row,expectedRevision:5},'actor','s'),/revision/);
+ assert.throws(()=>newPendingSpatialEdit('actor','s','pending',now,current,next,0,new Set(['drawer'])),/revision/);
+});
+test('pending spatial replay requires an exact content acknowledgement, not a matching revision alone',()=>{
+ const current=spatialFixture();
+ const next=editFurnitureTransform(current,1,'desk',translateFurniture(current.furniture[0],{x:0.5,z:0},false));
+ const row=newPendingSpatialEdit('actor','s','pending',now,current,next,1,new Set(['drawer']));
+ assert.equal(spatialReplayState(row,current),'ready');
+ assert.equal(spatialReplayState(row,next),'acknowledged');
+ assert.equal(spatialReplayState(row,{...next,name:'Different edit'}),'conflict');
+ assert.equal(spatialReplayState(row,{...next,revision:3}),'conflict');
+ assert.equal(spatialReplayState(row,{...current,id:'other-layout'}),'conflict');
+ assert.equal(spatialReplayState(row,null),'conflict');
+ assert.throws(()=>spatialReplayState(row,{...current,spaceId:'foreign'}));
+});
+test('pending initial layout creation is replayable only against an empty workspace or identical receipt',()=>{
+ const doc=newSpatialDocument('s','first','Home');
+ const row=newPendingSpatialEdit('actor','s','new-layout',now,null,doc,null,new Set());
+ assert.equal(spatialReplayState(row,null),'ready');
+ assert.equal(spatialReplayState(row,doc),'acknowledged');
+ assert.equal(spatialReplayState(row,{...doc,id:'other'}),'conflict');
 });
