@@ -10,6 +10,7 @@ const context=await browser.newContext({viewport:{width:1440,height:960},locale:
 const page=await context.newPage();
 page.setDefaultTimeout(15000);
 const errors=[];
+page.on('console',m=>{if(m.type()==='warning'||m.type()==='error')console.log('Browser '+m.type()+': '+m.text());});
 page.on('pageerror',error=>errors.push(error.message));
 const button=(label,p=page)=>p.getByRole('button',{name:label,exact:true});
 const wait=async(p,predicate)=>p.waitForFunction(predicate,undefined,{timeout:15000});
@@ -86,7 +87,7 @@ try{
  await page.getByLabel('3D furniture selection').selectOption(furniture.id);
  await page.locator('canvas[aria-label="3D workspace"]').scrollIntoViewIfNeeded();
  await page.locator('canvas[aria-label="3D workspace"]').scrollIntoViewIfNeeded();
- await page.locator('canvas[data-render-state="ready"][data-gizmo="move"]').waitFor();
+ await page.locator('canvas[data-render-state="ready"][data-gizmo="move"]').waitFor().catch(async error=>{console.log('3D state:',await page.locator('canvas[aria-label="3D workspace"]').evaluate(el=>({...el.dataset})));throw error;});
  await button('Move +X').click();
  await button('Discard 3D edit').click();
  assert.equal((await readLayout()).revision,5);
