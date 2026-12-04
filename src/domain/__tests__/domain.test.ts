@@ -1,3 +1,4 @@
+import {farCutawayWalls} from '../spatialPresentation';
 import {worldStorageTargets,resolveWorldStorageTarget,worldTransferStillValid} from '../spatialTransfer';
 import {createFurniturePreview} from '../../components/spatial/babylonFurnitureTransform';
 import {newPendingSpatialEdit,parsePendingSpatialEdit,spatialReplayState,canArchiveSpatialEdit,isSpatialValidationRejection} from '../pendingSpatialEdit';
@@ -1106,4 +1107,38 @@ test('mobile single and comparison panels preserve all window identities and des
  assert.equal(windows.length,3);
  assert.equal(windows.find(w=>w.nodeId==='drawer')?.minimized,true);
  assert.deepEqual(mobileInventoryWindows([],2),[]);
+});
+
+test('cutaway policy hides the two walls facing the camera across all four quadrants',()=>{
+ const center={x:10,z:20};
+ assert.deepEqual(farCutawayWalls(center,{x:11,z:21}),['minX','minZ']);
+ assert.deepEqual(farCutawayWalls(center,{x:9,z:21}),['maxX','minZ']);
+ assert.deepEqual(farCutawayWalls(center,{x:9,z:19}),['maxX','maxZ']);
+ assert.deepEqual(farCutawayWalls(center,{x:11,z:19}),['minX','maxZ']);
+ assert.deepEqual(farCutawayWalls(center,center),['minX','minZ']);
+});
+
+test('Babylon cutaway follows orbit without moving or changing storage targets',()=>{
+ const engine=new NullEngine();
+ try{
+  const doc=spatialFixture(),projection=projectSpatialView(doc,{kind:'room',roomId:'room'})!;
+  const result=createBabylonSpatialScene(engine,projection,new Set(['drawer']));
+  const room=projection.rooms[0],center={x:room.origin.x+room.dimensions.width/2,z:room.origin.z+room.dimensions.depth/2};
+  const names={'minX':'left-wall:','maxX':'right-wall:','minZ':'back-wall:','maxZ':'front-wall:'} as const;
+  const marker=result.scene.getMeshById('zone:'+doc.zones[0].id)!;
+  const original=marker.position.asArray();
+  for(const angle of [Math.PI/4,3*Math.PI/4,5*Math.PI/4,7*Math.PI/4]){
+   result.camera.alpha=angle;
+   result.scene.render();
+   const far=farCutawayWalls(center,result.camera.position);
+   for(const side of Object.keys(names) as (keyof typeof names)[]){
+    const wall=result.scene.getMeshById(names[side]+room.id)!;
+    assert.equal(wall.isEnabled(),far.includes(side));
+    assert.equal(wall.isPickable,false);
+   }
+   assert.deepEqual(marker.position.asArray(),original);
+   assert.equal(result.markerLocations.get(marker.id),'drawer');
+  }
+  result.scene.dispose();
+ }finally{engine.dispose();}
 });
