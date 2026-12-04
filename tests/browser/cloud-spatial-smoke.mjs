@@ -56,6 +56,7 @@ try{
  await button(p,'Create layout').click();await revision(1);
  await button(p,'Add Room').click();await p.locator('input[name="name"]').fill('Browser bedroom');
  await button(p,'Save').click();await revision(2);await ready(p);
+ assert.equal(await p.getByRole('heading',{name:'Shared spatial layout',exact:true}).count(),1,'exactly one workspace after room save');
  await p.getByLabel('Furniture template').waitFor().catch(async e=>{console.log('Room-save UI: '+(await p.locator('body').innerText()).slice(0,4000));console.log('Browser exceptions: '+JSON.stringify(errors));throw e;});
  await p.getByLabel('Furniture template').selectOption('nightstand-v1');
  await button(p,'Add Furniture').click();await p.locator('input[name="name"]').fill('Browser nightstand');

@@ -17,6 +17,7 @@ import { LocalSpatialInventory } from '../components/spatial/LocalSpatialInvento
 import {containerIdentity,containerDestinationAllowed,spatiallyFixedNodes} from '../domain/containerTransfer';
 import {localInventoryReadModel} from '../domain/inventoryReadModel';
 import {readLocalSpatialDocument} from '../db/spatialDocuments';
+import {localTripPanelPolicy} from '../domain/localTripPanelPolicy';
 import { localMoveWriter } from '../services/localInventoryWriter';
 import type { MoveRequest } from '../domain/inventoryWrites';
 import { useLocalInventoryReadModel } from '../hooks/useLocalInventoryReadModel';
@@ -35,20 +36,22 @@ export function LocationsPage() {
   const location=useLocation();
   const searchRequest=useMemo(()=>parseSpatialSearchRequest(location.state?.spatialSearch),[location.state]);
   const panelModel = useLocalInventoryReadModel(activeSpaceId);
-  const tripGate = useLiveQuery(async () => ({scope: activeSpaceId, hasTrips: (await db.trips.where('spaceId').equals(activeSpaceId).toArray()).some(trip=>!trip.deletedAt)}), [activeSpaceId]);
-  const panelPolicy = useMemo(()=>({blockedNodeIds:new Set<string>(),blockedItemIds:new Set<string>(),allowContainers:true}),[]);
-  const panelDisabled = tripGate?.scope !== activeSpaceId || tripGate.hasTrips;
+  const tripGate = useLiveQuery(async () => ({scope: activeSpaceId, trips: (await db.trips.where('spaceId').equals(activeSpaceId).toArray()).filter(trip=>!trip.deletedAt)}), [activeSpaceId]);
+  const panelPolicy = useMemo(()=>localTripPanelPolicy(activeSpaceId,tripGate?.trips??[],panelModel?.items??[],panelModel?.nodes??[]),[activeSpaceId,tripGate,panelModel]);
+  const panelDisabled = tripGate?.scope !== activeSpaceId || !panelModel;
+  const relocationDisabled=panelDisabled||!!tripGate?.trips.length;
   async function writePanelMove(request: MoveRequest) {
     if (panelDisabled || request.fromState!=='stored' || request.toState!=='stored' || !request.fromNodeId || !request.toNodeId || request.fromNodeId===request.toNodeId) throw new Error('Panel transfer unavailable');
     await db.transaction('rw', [db.trips,db.nodes,db.belongings,db.movements,db.syncOutbox,db.spatialDocuments], async()=>{
       const state=useAppStore.getState();
       if(state.activeSpaceId!==activeSpaceId)throw new Error('Workspace changed');
-      if((await db.trips.where('spaceId').equals(activeSpaceId).toArray()).some(trip=>!trip.deletedAt))throw new Error('Use the existing packing workflow');
+      const model=localInventoryReadModel(activeSpaceId,await db.belongings.where('spaceId').equals(activeSpaceId).toArray(),await db.nodes.where('spaceId').equals(activeSpaceId).toArray());
+      const freshPolicy=localTripPanelPolicy(activeSpaceId,await db.trips.where('spaceId').equals(activeSpaceId).toArray(),model.items,model.nodes);
+      if(freshPolicy.blockedItemIds.has(request.itemId)||freshPolicy.blockedNodeIds.has(request.fromNodeId!)||freshPolicy.blockedNodeIds.has(request.toNodeId!))throw Error('Use the existing packing workflow');
       const item=await db.belongings.get(request.itemId);
       if(!item||item.spaceId!==activeSpaceId||item.deletedAt||item.version!==request.version)throw new Error('Belonging changed');
       if(item.isContainer){
-        const model=localInventoryReadModel(activeSpaceId,await db.belongings.where('spaceId').equals(activeSpaceId).toArray(),await db.nodes.where('spaceId').equals(activeSpaceId).toArray());
-        const policy={...panelPolicy,fixedSpatialNodeIds:spatiallyFixedNodes(await readLocalSpatialDocument(activeSpaceId))};
+        const policy={...freshPolicy,fixedSpatialNodeIds:spatiallyFixedNodes(await readLocalSpatialDocument(activeSpaceId))};
         const identity=containerIdentity(model,item,request.fromNodeId!,policy);
         if(!identity||!request.container||identity.nodeId!==request.container.nodeId||identity.version!==request.container.version||request.quantity!==1||
           !containerDestinationAllowed(model,identity,request.fromNodeId!,request.toNodeId!,policy))throw Error('Container changed or protected');
@@ -313,9 +316,9 @@ export function LocationsPage() {
         </div>
       )}
 
-      {panelModel && <LocalSpatialInventory key={panelModel.scope} model={panelModel} searchRequest={searchRequest} searchRequestKey={location.key} transfer={{policy:panelPolicy,disabled:panelDisabled,write:writePanelMove}} />}
+      {panelModel && <LocalSpatialInventory key={panelModel.scope} model={panelModel} searchRequest={searchRequest} searchRequestKey={location.key} relocationDisabled={relocationDisabled} transfer={{policy:panelPolicy,disabled:panelDisabled,write:writePanelMove}} />}
 
-      {tripGate?.scope===activeSpaceId && tripGate.hasTrips && <p className="text-xs text-ink-muted">{language==='ar'?'النقل بين النوافذ متوقف مؤقتًا في المساحات التي تحتوي على رحلات؛ استخدم واجهة التعبئة الحالية.':'Panel transfers are temporarily disabled in workspaces with trips; use the existing packing workflow.'}</p>}
+      {tripGate?.scope===activeSpaceId && tripGate.trips.length>0 && <p className="text-xs text-ink-muted">{language==='ar'?'المقتنيات والحاويات المرتبطة بالرحلات محمية؛ استخدم واجهة التعبئة لها.':'Trip-linked items and containers are protected; use the packing workflow for them.'}</p>}
 
       <CreateLocationDialog
         open={createOpen}
