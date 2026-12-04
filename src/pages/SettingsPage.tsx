@@ -131,8 +131,8 @@ export function SettingsPage() {
       const restored = await importSpaceFromZip(file,activeUserName||(language==='ar'?'أنا':'Me'));
       setActiveSpaceId(restored.id);
       setStatusMessage(language==='ar'?'تمت الاستعادة في مساحة جديدة دون تغيير البيانات الموجودة.':'Restored into a new workspace. Existing data was not changed.');
-    } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : 'Import failed');
+    } catch {
+      setStatusMessage(language==='ar'?'تعذرت استعادة النسخة الاحتياطية. لم تتغير البيانات الموجودة.':'Could not restore the backup. Existing data was not changed.');
     } finally {
       setBusy(false);
     }

@@ -27,20 +27,20 @@ The current window host is an initial integration seam, not a delivered floor-pl
 
 PR #38 is the cumulative alpha foundation. Do not independently merge overlapping #26–#37 after consolidation. CI at baseline 5fcfa658485c20ddbd84ba68516d9d59b60cbe22 passed type checking, domain tests and build (run 46928959841); this is not real browser/HTTP/Storage verification. Maintain the gates in [PRE_GEMINI_ALPHA.md](PRE_GEMINI_ALPHA.md). Do not store sensitive household data until release gates pass. Do not merge, deploy or modify billing without authorization.
 
-## Current verified status (2026-12-03)
+## Current verified status (2026-12-04)
 
 Feature scope frozen: finish the approved journeys, do not add unrelated functionality. Gemini remains deferred. Treat the following as evidence, not a release sign-off.
 
 | Area | Current evidence / remaining gate |
 | --- | --- |
 | Local inventory and spatial workspace | Local Chromium production smoke passed: room, furniture, binding, stale draft, search reveal, renderer switching, reload and narrow RTL. Broader capture, nested containers, packing and ZIP/photo restore still require end-to-end verification. |
-| Shared 2D/3D | Parametric furniture, apartment/room/object focus, floating windows and visual search implemented; PR #64 merged (CI #47295524796): 3D move/yaw gizmo initialization, accessible preview, save/discard and persisted transform verified in Chromium. PR #65 merged (CI #47297145512): real 2D pointer world drop and server allocation integrity verified. Native gizmo drag, 3D canvas drop, physical touch, direct 3D scaling and visual polish remain. PR #66 merged (CI #47298978193): 390x844 single/compare panels, hidden destination transfer and RTL verified. Physical touch remains. |
+| Shared 2D/3D | Parametric furniture, apartment/room/object focus, floating windows and visual search implemented; PR #64 merged (CI #47295524796): 3D move/yaw gizmo initialization, accessible preview, save/discard and persisted transform verified in Chromium. PR #65 merged (CI #47297145512): real 2D pointer world drop and server allocation integrity verified. Native gizmo drag, 3D canvas drop and physical touch remain. PR #69 merged (CI #47331212629): shared palette, dynamic cutaway and camera controls verified. Doors/windows, subdivisions and movable container transfer remain. PR #66 merged (CI #47298978193): 390x844 single/compare panels, hidden destination transfer and RTL verified. Physical touch remains. |
 | Cloud persistence | Hosted dev migration #10 applied; 24 rollback SQL checks. Private table + authenticated revision-checked RPC. 19 real HTTP checks passed in isolated Supabase CI. |
 | Shared cloud workspace | PR #61 merged, CI #47169126204 passed three-account Chromium E2E with owner/editor/viewer, stale conflict and workspace isolation. Cloud flag remains off by default; hosted endpoint and actual Google OAuth are not verified. |
 | Offline spatial | PR #62 merged; CI #47180057607 verified durable single pending edit, reconnect replay, page-closure recovery and conflict archive. PR #63 merged; CI #47268047626 verified real validation rejection, restart, archive and resumed editing. No unauthorized cold start or multiple-edit queue. |
-| Release | PR #67 merged; CI #47303695757 verified service-worker cache deduplication (7514.64 KiB local build) and offline photo deep-link/reload. PR #68 merged (CI #47324410543): local startup 253757 gzip bytes; pre-auth cloud startup 226426 gzip bytes; PWA offline deep link passed. Android native permissions/camera/OAuth, physical GPU/mobile tests, private Storage and backup recovery, hosted multi-device verification remain. |
+| Release | PR #67 merged; CI #47303695757 verified service-worker cache deduplication (7514.64 KiB local build) and offline photo deep-link/reload. PR #68 merged (CI #47324410543): local startup 253757 gzip bytes; pre-auth cloud startup 226426 gzip bytes; PWA offline deep link passed. Android native permissions/camera/OAuth, physical GPU/mobile tests, backup recovery and hosted multi-device verification remain. PR #70 merged (CI #47331818667): 37 real private binary Storage checks in disposable Supabase passed; hosted binary HTTP verification remains. |
 
-Next order: complete offline spatial recovery tests; finish approved spatial interaction/mobile polish; optimize first-load and offline app shell; verify hosted Auth/Storage and restore; test PWA/Android. No Gemini until separately approved.
+Next order: follow [ORIGINAL_SCOPE_CLOSURE.md](ORIGINAL_SCOPE_CLOSURE.md) to finish the approved functional scope and verification without scope expansion. Encryption RFC #71 is a separate design track, parked pending dedicated discussion; security remains a public-release blocker. No Gemini until separately approved.
 
 ## Security-first release policy (2026-12-04)
 

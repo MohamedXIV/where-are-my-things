@@ -28,6 +28,22 @@ async function readLayout(p=page){
   };
  }));
 }
+async function readWorkspace(spaceId){
+ return page.evaluate(async spaceId=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  const names=['spaces','nodes','belongings','movements','trips','packingTemplates','spatialDocuments'];
+  try{
+   return await new Promise((resolve,reject)=>{
+    const tx=db.transaction(names,'readonly'),rows={};
+    for(const name of names){
+     const r=tx.objectStore(name).getAll();
+     r.onsuccess=()=>{rows[name]=r.result.filter(row=>name==='spaces'?row.id===spaceId:row.spaceId===spaceId);};
+    }
+    tx.oncomplete=()=>resolve(rows);tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+   });
+  }finally{db.close();}
+ },spaceId);
+}
 async function revision(n,p=page){
  await p.waitForFunction(async n=>{
   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
@@ -145,6 +161,63 @@ try{
  assert.equal(await page.locator('input[name="yaw"]').inputValue(),'30');
  await button('Cancel').click();
  await button('Inventory mode').click();
+ // Real UI ZIP export/import after editing the shared spatial document.
+ const originalId='space-family-cairo',original=await readWorkspace(originalId);
+ const originalItem=original.belongings.find(b=>b.id==='item-passport-pouch');
+ assert.ok(originalItem?.photos.length);
+ await page.goto(base+'/settings');
+ const downloadPromise=page.waitForEvent('download');
+ await button('Export ZIP Backup').click();
+ const backup=await downloadPromise;
+ assert.ok(backup.suggestedFilename().endsWith('.zip'));
+ const backupPath=await backup.path();
+ assert.ok(backupPath);
+ await page.getByText('Backup ZIP downloaded',{exact:true}).waitFor();
+ const input=page.locator('input[type="file"][accept=".zip,application/zip"]');
+ await input.setInputFiles(backupPath);
+ await page.getByText('Restored into a new workspace. Existing data was not changed.',{exact:true}).waitFor();
+ await page.waitForFunction(()=>{const el=document.querySelector('#desktop-space-select');return !!el?.value&&el.value!=='space-family-cairo'&&el.selectedOptions[0]?.textContent.includes('(restored)');});
+ const restoredId=await page.locator('#desktop-space-select').inputValue();
+ assert.ok(restoredId&&restoredId!==originalId);
+ const restored=await readWorkspace(restoredId);
+ assert.deepEqual(await readWorkspace(originalId),original,'original workspace must remain byte-equivalent as records');
+ for(const key of Object.keys(original))assert.equal(restored[key].length,original[key].length,key+' count');
+ assert.equal(restored.spaces[0].isPersonal,true);
+ assert.equal(restored.spaces[0].members.length,1);
+ assert.equal(restored.spaces[0].members[0].role,'owner');
+ assert.deepEqual(restored.spaces[0].invitations,[]);
+ const restoredDoc=restored.spatialDocuments[0];
+ assert.equal(restoredDoc.revision,1);
+ assert.notEqual(restoredDoc.id,original.spatialDocuments[0].id);
+ assert.equal(restoredDoc.furniture[0].yawDegrees,30);
+ const restoredZone=restoredDoc.zones.find(z=>z.templateSlot==='drawer-1');
+ const restoredNode=restored.nodes.find(n=>n.id===restoredZone.locationId);
+ assert.equal(restoredNode.name,original.nodes.find(n=>n.id==='node-bedside-d1').name);
+ assert.notEqual(restoredNode.id,'node-bedside-d1');
+ const restoredItem=restored.belongings.find(b=>b.name===originalItem.name);
+ assert.ok(restoredItem);
+ assert.notEqual(restoredItem.id,originalItem.id);
+ assert.equal(restoredItem.allocations.reduce((s,a)=>s+a.quantity,0),originalItem.allocations.reduce((s,a)=>s+a.quantity,0));
+ assert.ok(restoredItem.allocations.some(a=>a.nodeId===restoredNode.id));
+ assert.equal(restoredItem.photos.length,originalItem.photos.length);
+ assert.ok(restoredItem.photos[0].dataUrl.startsWith('data:image/'));
+ const matchingBytes=await page.evaluate(async ({before,after})=>{
+  const [a,b]=await Promise.all([fetch(before).then(r=>r.arrayBuffer()),fetch(after).then(r=>r.arrayBuffer())]);
+  const x=new Uint8Array(a),y=new Uint8Array(b);
+  const img=new Image();img.src=after;await img.decode();
+  return x.length===y.length&&x.every((v,i)=>v===y[i])&&img.naturalWidth>0;
+ },{before:originalItem.photos[0].dataUrl,after:restoredItem.photos[0].dataUrl});
+ assert.equal(matchingBytes,true,'restored image must decode and match original binary bytes');
+ const spaceCount=await page.locator('#desktop-space-select option').count();
+ await input.setInputFiles({name:'invalid.zip',mimeType:'application/zip',buffer:Buffer.from('invalid archive')});
+ await page.getByText('Could not restore the backup. Existing data was not changed.',{exact:true}).waitFor();
+ assert.equal(await page.locator('#desktop-space-select option').count(),spaceCount);
+ assert.equal(await page.locator('#desktop-space-select').inputValue(),restoredId);
+ assert.deepEqual(await readWorkspace(restoredId),restored);
+ assert.deepEqual(await readWorkspace(originalId),original);
+ console.log('PASS: real ZIP export/import, original data preserved, restored spatial bindings and photo bytes, malformed archive rejected');
+ await page.locator('#desktop-space-select').selectOption(originalId);
+ await page.goto(base+'/locations');
  await page.setViewportSize({width:390,height:844});
  await page.getByRole('button',{name:'التبديل إلى العربية'}).filter({visible:true}).click();
  await wait(page,()=>document.documentElement.dir==='rtl');
