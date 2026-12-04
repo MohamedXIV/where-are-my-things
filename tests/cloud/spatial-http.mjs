@@ -169,3 +169,29 @@ const cleared={...candidate,revision:candidate.revision+1,openings:[]};
 checked(ok(await save(owner,space,candidate.revision,cleared),'Explicit removal').openings.length===0,'Explicit empty array permitted');
 checked(ok(await read(owner,space),'Read final').zones[0].locationId===node,'Storage binding unchanged');
 console.log('PASS: '+(passed-beforeOpenings)+' wall opening HTTP checks, including legacy omission protection');
+
+const beforeCustomization=passed;
+const baseFurniture=ok(await read(owner,space),'Read existing layout');
+const piece={...baseFurniture.furniture[0],id:'adjustable-unit',templateId:'drawer-unit-v1',name:'Synthetic drawers',customization:{count:4,palette:'sage'}};
+const slot=(i,locationId=null)=>({id:'adjustable-slot-'+i,name:'Drawer '+i,kind:'interior',anchor:{kind:'furniture',furnitureId:piece.id},position:{x:0,y:(i-0.5)/4,z:0.2},templateSlot:'drawer-'+i,locationId});
+const configured={...baseFurniture,revision:baseFurniture.revision+1,furniture:[...baseFurniture.furniture,piece],zones:[...baseFurniture.zones,slot(1),slot(2),slot(3),slot(4,node)]};
+for(const [label,customization] of [['Null',null],['Array',[]],['Unknown property',{texture:'remote'}],['Invalid palette',{palette:'blue'}],['Invalid count',{count:0}],['Excess count',{count:9}],['Fractional count',{count:2.5}],['String count',{count:'4'}],['Null palette',{palette:null}],['Count inconsistent with slot',{count:3}]]){
+ denied(await save(owner,space,baseFurniture.revision,{...configured,furniture:[...baseFurniture.furniture,{...piece,customization}]}),label,'22023');
+}
+denied(await save(owner,space,baseFurniture.revision,{...configured,furniture:[...baseFurniture.furniture,{...piece,templateId:'desk-v1'}]}),'Unsupported subdivision','22023');
+denied(await save(viewer,space,baseFurniture.revision,configured),'Viewer customization');
+denied(await save(outsider,space,baseFurniture.revision,configured),'Outsider customization');
+checked(ok(await save(owner,space,baseFurniture.revision,configured),'Save customization').furniture.at(-1).customization.count===4,'Count persisted');
+checked(ok(await save(owner,space,baseFurniture.revision,configured),'Exact customization replay').revision===configured.revision,'Idempotent replay');
+checked(ok(await read(viewer,space),'Viewer read').furniture.at(-1).customization.palette==='sage','Viewer palette');
+const reduced={...configured,revision:configured.revision+1,furniture:[...baseFurniture.furniture,{...piece,customization:{count:3,palette:'sage'}}],zones:configured.zones.filter(z=>z.id!=='adjustable-slot-4')};
+denied(await save(owner,space,configured.revision,reduced),'Bound compartment removal','22023');
+const omitted={...piece};delete omitted.customization;
+denied(await save(owner,space,configured.revision,{...configured,revision:configured.revision+1,furniture:[...baseFurniture.furniture,omitted]}),'Legacy customization omission','22023');
+denied(await save(owner,space,configured.revision,{...reduced,zones:[...reduced.zones,{...slot(4,node),templateSlot:'renamed-slot'}]}),'Bound generated slot relabel','22023');
+const unbound={...configured,revision:configured.revision+1,zones:configured.zones.map(z=>z.id==='adjustable-slot-4'?{...z,locationId:null}:z)};
+checked(ok(await save(owner,space,configured.revision,unbound),'Explicit unbind').zones.find(z=>z.id==='adjustable-slot-4').locationId===null,'Unbind acknowledged');
+checked(ok(await save(owner,space,unbound.revision,{...reduced,revision:unbound.revision+1}),'Reduce after unbind').furniture.at(-1).customization.count===3,'Reduced count');
+const last=ok(await read(owner,space),'Final customized layout');
+checked(last.zones.find(z=>z.id==='zone').locationId===node&&!last.zones.some(z=>z.id==='adjustable-slot-4'),'Original binding intact');
+console.log('PASS: '+(passed-beforeCustomization)+' furniture customization HTTP checks, including bound-slot protection');
