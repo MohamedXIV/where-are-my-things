@@ -96,6 +96,8 @@ export function LocationDetailPage() {
     try {
       await moveNodeContainer({
         nodeId: node.id,
+        expectedSpaceId: activeSpaceId,
+        expectedVersion: node.version,
         newParentId: newParentId || null,
         movedByName: activeUserName,
       });

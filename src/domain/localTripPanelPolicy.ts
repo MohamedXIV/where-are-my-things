@@ -8,6 +8,13 @@ import type {PanelTransferPolicy} from './locationInventory';
 export function localTripPanelPolicy(spaceId:string,trips:readonly Trip[],items:readonly Belonging[],nodes:readonly ContainmentNode[]):PanelTransferPolicy{
  const liveItems=items.filter(i=>i.spaceId===spaceId&&!i.deletedAt);
  const liveNodes=nodes.filter(n=>n.spaceId===spaceId&&!n.deletedAt);
+ return scopedTripPanelPolicy(trips.filter(t=>t.spaceId===spaceId&&!t.deletedAt),liveItems,liveNodes);
+}
+
+type PolicyTrip={bags:readonly {containerNodeId:string}[];entries:readonly {belongingId?:string|null;previousNodeId?:string|null}[]};
+type PolicyItem={id:string;containerNodeId?:string|null;allocations:readonly {nodeId:string|null}[]};
+type PolicyNode={id:string;parentId:string|null;kind?:string};
+export function scopedTripPanelPolicy(trips:readonly PolicyTrip[],liveItems:readonly PolicyItem[],liveNodes:readonly PolicyNode[]):PanelTransferPolicy{
  const byNode=new Map(liveNodes.map(n=>[n.id,n]));
  const byItem=new Map(liveItems.map(i=>[i.id,i]));
  const blockedItemIds=new Set<string>(),blockedNodeIds=new Set<string>(),protectedAncestors=new Set<string>();
@@ -27,7 +34,6 @@ export function localTripPanelPolicy(spaceId:string,trips:readonly Trip[],items:
  }
  const protectedRoots=new Set<string>();
  for(const trip of trips){
-  if(trip.spaceId!==spaceId||trip.deletedAt)continue;
   for(const bag of trip.bags){
    if(byNode.get(bag.containerNodeId)?.kind!=='container'||!protect(bag.containerNodeId))return fail();
    protectedRoots.add(bag.containerNodeId);

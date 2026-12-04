@@ -6,6 +6,7 @@ language sql stable security invoker set search_path='' as $$
  live_trips as (select id from public.trips where space_id=p_space_id and deleted_at is null),
  entries as (select e.* from public.packing_entries e join live_trips t on t.id=e.trip_id where e.space_id=p_space_id),
  nodes as (select id,parent_id,kind from public.containment_nodes where space_id=p_space_id and deleted_at is null),
+ rooted(id) as (select id from nodes where parent_id is null union select n.id from nodes n join rooted r on n.parent_id=r.id),
  bags as (select b.container_node_id id from public.trip_bags b join live_trips t on t.id=b.trip_id where b.space_id=p_space_id),
  linked as (select distinct b.id,b.container_node_id from entries e join public.belongings b on b.id=e.belonging_id where b.space_id=p_space_id and b.deleted_at is null),
  roots as (select id from bags union select container_node_id from linked where container_node_id is not null),
@@ -30,7 +31,7 @@ language sql stable security invoker set search_path='' as $$
  (a.node_id in (select id from blocked_nodes) or a.node_id in (select previous_node_id from entries)))
  or exists(select 1 from entries e where e.belonging_id is not null and not exists(select 1 from linked l where l.id=e.belonging_id))
  or exists(select 1 from bags b where not exists(select 1 from nodes n where n.id=b.id and n.kind='container'))
- or exists(select 1 from ancestors a where not exists(select 1 from nodes n where n.id=a.id));
+ or exists(select 1 from ancestors a where not exists(select 1 from rooted r where r.id=a.id));
 $$;
 revoke all on function app_private.trip_movement_blocked(uuid,uuid,uuid,uuid,uuid) from public,anon,authenticated,service_role;
 

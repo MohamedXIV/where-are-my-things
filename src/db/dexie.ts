@@ -1,3 +1,7 @@
+import {localTripPanelPolicy} from '../domain/localTripPanelPolicy';
+import {localInventoryReadModel} from '../domain/inventoryReadModel';
+import {containerIdentity,containerDestinationAllowed,spatiallyFixedNodes} from '../domain/containerTransfer';
+import {parseSpatialDocument} from '../domain/spatialDocument';
 import {planLocalPacking} from '../domain/localPacking';
 import Dexie, { type Table } from 'dexie';
 import type { SpatialDocument } from '../domain/spatialDocument';
@@ -1016,60 +1020,66 @@ export async function moveBelonging(input: {
   });
 }
 
+/** Entry point for ordinary user moves. Packing and atomic relocation use their own validated transactions. */
+export async function moveOrdinaryBelonging(input:Parameters<typeof moveBelonging>[0]){
+ await db.transaction('rw',[db.nodes,db.belongings,db.trips,db.spatialDocuments,db.movements,db.syncOutbox],async()=>{
+  const item=await db.belongings.get(input.belongingId);
+  if(!item||item.deletedAt||input.expectedSpaceId!==undefined&&input.expectedSpaceId!==item.spaceId)throw Error('Workspace or item unavailable');
+  const spaceId=item.spaceId;
+  const model=localInventoryReadModel(spaceId,await db.belongings.where('spaceId').equals(spaceId).toArray(),await db.nodes.where('spaceId').equals(spaceId).toArray());
+  const tripPolicy=localTripPanelPolicy(spaceId,await db.trips.where('spaceId').equals(spaceId).toArray(),model.items,model.nodes);
+  if(tripPolicy.blockedItemIds.has(item.id)||[input.fromNodeId,input.toNodeId].some(id=>id!==null&&tripPolicy.blockedNodeIds.has(id)))throw Error('Use the existing packing workflow');
+  if(item.isContainer){
+   const row=await db.spatialDocuments.where('spaceId').equals(spaceId).first();
+   const policy={...tripPolicy,fixedSpatialNodeIds:spatiallyFixedNodes(row?parseSpatialDocument(row,spaceId):null)};
+   if(input.fromState!=='stored'||input.toState!=='stored'||!input.fromNodeId||!input.toNodeId||input.quantity!==1)throw Error('Use the dedicated container movement workflow');
+   const identity=containerIdentity(model,item,input.fromNodeId,policy);
+   if(!identity||!containerDestinationAllowed(model,identity,input.fromNodeId,input.toNodeId,policy))throw Error('Container changed or protected');
+  }
+  await moveBelonging({...input,expectedSpaceId:spaceId,expectedVersion:input.expectedVersion??item.version});
+ });
+}
+
 export async function moveNodeContainer(input: {
   nodeId: string;
+  expectedSpaceId?: string;
+  expectedVersion?: number;
   newParentId: string | null;
   movedByName: string;
   note?: string;
 }): Promise<void> {
-  const node = await db.nodes.get(input.nodeId);
-  if (!node) throw new Error('Location not found');
-
-  const spaceNodes = await db.nodes.where('spaceId').equals(node.spaceId).toArray();
-  const map = buildNodesMap(spaceNodes);
-  if (wouldCreateCycle(node.id, input.newParentId, map)) {
-    throw new Error('Circular location hierarchy is not allowed');
+ await db.transaction('rw',[db.nodes,db.belongings,db.trips,db.spatialDocuments,db.movements,db.syncOutbox],async()=>{
+  const node=await db.nodes.get(input.nodeId);
+  if(!node||node.deletedAt||input.expectedSpaceId!==undefined&&node.spaceId!==input.expectedSpaceId||input.expectedVersion!==undefined&&node.version!==input.expectedVersion)throw Error('Location changed');
+  if(node.parentId===input.newParentId)return;
+  const model=localInventoryReadModel(node.spaceId,await db.belongings.where('spaceId').equals(node.spaceId).toArray(),await db.nodes.where('spaceId').equals(node.spaceId).toArray());
+  if(input.newParentId!==null&&!model.nodesMap.has(input.newParentId)||wouldCreateCycle(node.id,input.newParentId,new Map(model.nodesMap)))throw Error('Invalid destination or circular hierarchy');
+  const linked=model.items.filter(b=>b.containerNodeId===node.id);
+  if(linked.length!==0||node.kind==='container'){
+   if(linked.length!==1||!linked[0].isContainer)throw Error('Container identity unavailable');
+   const item=linked[0],a=item.allocations[0];
+   if(!a||item.allocations.length!==1)throw Error('Container allocation unavailable');
+   await moveOrdinaryBelonging({belongingId:item.id,expectedSpaceId:node.spaceId,expectedVersion:item.version,fromNodeId:a.nodeId,fromState:a.state,toNodeId:input.newParentId,toState:input.newParentId?'stored':'unknown',quantity:a.quantity,movedByName:input.movedByName,note:input.note});
+   return;
   }
-
-  const linkedBelonging = await db.belongings
-    .where('containerNodeId')
-    .equals(node.id)
-    .first();
-
-  if (linkedBelonging) {
-    const currentAlloc = linkedBelonging.allocations[0];
-    await moveBelonging({
-      belongingId: linkedBelonging.id,
-      fromNodeId: currentAlloc?.nodeId ?? node.parentId,
-      fromState: currentAlloc?.state ?? 'stored',
-      toNodeId: input.newParentId,
-      toState: input.newParentId ? 'stored' : 'unknown',
-      quantity: currentAlloc?.quantity ?? 1,
-      movedByName: input.movedByName,
-      note: input.note,
-    });
-    return;
+  // Ordinary location-tree moves can affect many contained belongings. Keep a conservative
+  // gate for this legacy path until an explicit subtree movement contract exists.
+  if((await db.trips.where('spaceId').equals(node.spaceId).toArray()).some(t=>!t.deletedAt))throw Error('Location tree movement unavailable while trips exist');
+  const row=await db.spatialDocuments.where('spaceId').equals(node.spaceId).first();
+  const fixed=spatiallyFixedNodes(row?parseSpatialDocument(row,node.spaceId):null);
+  for(const id of fixed){
+   let cursor:string|null=id;const seen=new Set<string>();
+   while(cursor!==null){
+    if(cursor===node.id)throw Error('Location tree contains a spatial binding');
+    if(seen.has(cursor)||!model.nodesMap.has(cursor))throw Error('Invalid spatial binding hierarchy');
+    seen.add(cursor);cursor=model.nodesMap.get(cursor)!.parentId;
+   }
   }
-
-  const now = new Date().toISOString();
-  await db.transaction('rw', [db.nodes, db.syncOutbox], async () => {
-    const updated: ContainmentNode = {
-      ...node,
-      parentId: input.newParentId,
-      version: node.version + 1,
-      updatedAt: now,
-    };
-    await db.nodes.put(updated);
-    await enqueueSync({
-      operationId: generateUuid(),
-      spaceId: node.spaceId,
-      entityType: 'node',
-      entityId: node.id,
-      action: 'upsert',
-      baseVersion: node.version,
-      payload: updated as unknown as Record<string, unknown>,
-    });
-  });
+  const now=new Date().toISOString();
+  const updated:ContainmentNode={...node,parentId:input.newParentId,version:node.version+1,updatedAt:now};
+  await db.nodes.put(updated);
+  await enqueueSync({operationId:generateUuid(),spaceId:node.spaceId,entityType:'node',entityId:node.id,action:'upsert',baseVersion:node.version,payload:updated as unknown as Record<string,unknown>});
+ });
 }
 
 export async function softDeleteBelonging(belongingId: string): Promise<void> {
