@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {rescaleFurnitureZones} from './furnitureCatalog';
+import {FURNITURE_PALETTES,SUBDIVISION_LIMITS,subdivisionSpec} from './furnitureCustomizationConfig';
 
 export const SPATIAL_LIMITS = {
   coordinate: 1000,
@@ -39,7 +40,10 @@ const furnitureSchema = z.object({
   id, roomId: id, templateId: id,
   name: label, nameAr: label.optional(),
   position: point, dimensions, yawDegrees: yaw,
-}).strict();
+  customization:z.object({palette:z.enum(FURNITURE_PALETTES).optional(),count:z.number().int().min(SUBDIVISION_LIMITS.min).max(SUBDIVISION_LIMITS.max).optional()}).strict().optional(),
+}).strict().superRefine((item,ctx)=>{
+ if(item.customization?.count!==undefined&&!subdivisionSpec(item.templateId))ctx.addIssue({code:'custom',path:['customization','count'],message:'Template does not support subdivisions'});
+});
 
 const zoneSchema = z.object({
   id, name: label, nameAr: label.optional(),
