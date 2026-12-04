@@ -47,6 +47,9 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
+          // Original demo URLs stay available for legacy clients. Only the bundled
+          // content-addressed copies belong in the install-time cache.
+          globIgnores: ['**/node_modules/**/*', 'src/assets/images/**/*'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

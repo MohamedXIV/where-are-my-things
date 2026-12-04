@@ -1,0 +1,7 @@
+# PWA cache budget
+
+Baseline cloud build on PR #66 (CI #47298978193): 60 precache entries, 12255.89 KiB, main JS 1248.27 kB (373.32 kB gzip), lazy SpatialRoom3D 1242.76 kB (293.70 kB gzip). The six demo photos total 4570.98 kB; the build also copies their original URLs to dist/src/assets/images for backwards compatibility.
+
+Exclude the original copies from Workbox precache, not from the deployed files. Keep the six Vite content-addressed copies and normalize exact known legacy URLs at the shared PhotoSurface. Backup already resolves these URLs via demoAssets; no database rewrite, image compression, external URL rewriting or change to actual user photos. Older unrelated hashed files are not covered by the exact alias map. The original URL is available over the network but not precached; the app must use the canonical image URL offline.
+
+Production Chromium test enables service workers in a fresh context, waits for control, inspects precache entries and actual cached bytes (budget <9 MiB), checks all six canonical images and no legacy duplicates, simulates a legacy URL in a disposable IndexedDB record, then verifies an offline deep link and reload decode its photo. This is not a physical install or hosted cloud offline-auth test. The optional 3D chunks are still precached for offline compatibility; selectively deferring those chunks requires a separate dependency-graph and offline fallback review. Font requests and main JS remain future optimization targets. No cloud or billing changes.

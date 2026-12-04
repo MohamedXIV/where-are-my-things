@@ -56,6 +56,7 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:4173/ >/dev/null
           SMOKE_NODE_MODULES="$RUNNER_TEMP/spatial-smoke" node tests/browser/spatial-smoke.mjs
+          SMOKE_NODE_MODULES="$RUNNER_TEMP/spatial-smoke" node tests/browser/pwa-smoke.mjs
 
   cloud-spatial-http:
     name: Supabase authenticated spatial HTTP
