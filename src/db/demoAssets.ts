@@ -13,3 +13,9 @@ export const demoAssets:Record<string,string>={
  '/src/assets/images/item_winter_box_1795878548378.jpg':box,
 };
 for(const url of Object.values(demoAssets))demoAssets[url]=url;
+
+/** Normalize known legacy sample URLs to the single precached copy.
+ * User photos, signed URLs and arbitrary external URLs are unchanged. */
+export function resolveDemoAssetUrl(value:string|undefined):string|undefined {
+ return value&&Object.hasOwn(demoAssets,value)?demoAssets[value]:value;
+}
