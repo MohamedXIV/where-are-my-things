@@ -75,6 +75,7 @@ function DraggablePackingItem({
   return (
     <div
       ref={setNodeRef}
+      data-packing-entry={entry.id}
       style={style}
       className={cn(
         'rounded-xl border border-border-hairline bg-surface p-3 space-y-2.5 transition-shadow',
