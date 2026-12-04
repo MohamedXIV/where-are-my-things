@@ -8,6 +8,8 @@ export const SPATIAL_LIMITS = {
   rooms: 100,
   furniture: 2000,
   zones: 10000,
+  openings: 400,
+  openingsPerRoom: 16,
   idLength: 160,
   labelLength: 120,
 } as const;
@@ -25,6 +27,12 @@ const roomSchema = z.object({
   id, name: label, nameAr: label.optional(),
   origin: ground, dimensions,
   kind: z.enum(['room','corridor']).optional(),
+}).strict();
+
+const openingSchema=z.object({
+ id,name:label,nameAr:label.optional(),roomId:id,
+ kind:z.enum(['door','window']),wall:z.enum(['minX','maxX','minZ','maxZ']),
+ offset:z.number().min(0).max(100),width:dimension,height:dimension,sill:z.number().min(0).max(100),
 }).strict();
 
 const furnitureSchema = z.object({
@@ -53,9 +61,10 @@ export const spatialDocumentSchema = z.object({
   rooms: z.array(roomSchema).max(SPATIAL_LIMITS.rooms),
   furniture: z.array(furnitureSchema).max(SPATIAL_LIMITS.furniture),
   zones: z.array(zoneSchema).max(SPATIAL_LIMITS.zones),
+  openings:z.array(openingSchema).max(SPATIAL_LIMITS.openings).optional(),
 }).strict().superRefine((doc, ctx) => {
   const used = new Set<string>([doc.id]);
-  for (const [key, rows] of [['rooms', doc.rooms], ['furniture', doc.furniture], ['zones', doc.zones]] as const) {
+  for (const [key, rows] of [['rooms', doc.rooms], ['furniture', doc.furniture], ['zones', doc.zones], ['openings',doc.openings??[]]] as const) {
     rows.forEach((row, index) => {
       if (used.has(row.id)) ctx.addIssue({ code: 'custom', path: [key,index,'id'], message: 'Duplicate spatial identifier' });
       used.add(row.id);
@@ -63,6 +72,21 @@ export const spatialDocumentSchema = z.object({
   }
   const rooms = new Set(doc.rooms.map(room => room.id));
   const furniture = new Set(doc.furniture.map(item => item.id));
+  const roomMap=new Map(doc.rooms.map(r=>[r.id,r]));
+  const groups=new Map<string,{offset:number;width:number}[]>();
+  const counts=new Map<string,number>();
+  (doc.openings??[]).forEach((o,i)=>{
+    const room=roomMap.get(o.roomId),count=(counts.get(o.roomId)??0)+1;
+    counts.set(o.roomId,count);
+    const issue=(message:string)=>ctx.addIssue({code:'custom',path:['openings',i],message});
+    if(!room){issue('Missing opening room');return;}
+    const length=o.wall.endsWith('X')?room.dimensions.depth:room.dimensions.width;
+    if(o.offset+o.width>length+1e-9||o.sill+o.height>room.dimensions.height+1e-9||(o.kind==='door'&&o.sill!==0))issue('Opening exceeds wall bounds');
+    if(count>SPATIAL_LIMITS.openingsPerRoom)issue('Too many room openings');
+    const key=JSON.stringify([o.roomId,o.wall]),group=groups.get(key)??[];
+    if(group.some(p=>o.offset<p.offset+p.width-1e-9&&p.offset<o.offset+o.width-1e-9))issue('Overlapping wall openings');
+    group.push(o);groups.set(key,group);
+  });
   doc.furniture.forEach((item,index) => {
     if (!rooms.has(item.roomId)) ctx.addIssue({ code:'custom', path:['furniture',index,'roomId'], message:'Missing room' });
   });
@@ -83,6 +107,7 @@ export const spatialDocumentSchema = z.object({
 });
 
 export type SpatialDocument = z.infer<typeof spatialDocumentSchema>;
+export type SpatialOpening=z.infer<typeof openingSchema>;
 export type SpatialRoom = z.infer<typeof roomSchema>;
 export type SpatialFurniture = z.infer<typeof furnitureSchema>;
 export type SpatialZone = z.infer<typeof zoneSchema>;
