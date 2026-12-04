@@ -43,6 +43,8 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
  const applyPreview=useRef<((transform:FurnitureTransform)=>void)|null>(null);
  const canvasRef=useRef<HTMLCanvasElement>(null);
  const resetCamera=useRef<(()=>void)|null>(null);
+ const orbitCamera=useRef<((direction:-1|1)=>void)|null>(null);
+ const topCamera=useRef<(()=>void)|null>(null);
  const [powerSaving,setPowerSaving]=useState(true);
  const renderPolicy=useRef(powerSaving);renderPolicy.current=powerSaving;
  const latest=useRef({openLocation,interactive,allowedLocations,onFocus});
@@ -82,9 +84,12 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
    scene.skipPointerMovePicking=true;
    const camera=result.camera;
    const initial={alpha:camera.alpha,beta:camera.beta,radius:camera.radius,target:camera.target.clone()};
+   const stopInertia=()=>{camera.inertialAlphaOffset=0;camera.inertialBetaOffset=0;camera.inertialRadiusOffset=0;};
+   orbitCamera.current=direction=>{stopInertia();camera.alpha+=direction*Math.PI/2;};
+   topCamera.current=()=>{stopInertia();camera.beta=0.12;};
    resetCamera.current=()=>{
     camera.setTarget(initial.target.clone());camera.alpha=initial.alpha;camera.beta=initial.beta;camera.radius=initial.radius;
-    camera.inertialAlphaOffset=0;camera.inertialBetaOffset=0;camera.inertialRadiusOffset=0;
+    stopInertia();
    };
    for(const id of result.furnitureMeshes.keys()){const mesh=scene.getMeshById(id);if(mesh)mesh.isPickable=true;}
    scene.onPointerObservable.add(info=>{
@@ -167,7 +172,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
    registerDropPicker?.(null);
    delete canvas.dataset.gizmo;
    applyPreview.current=null;
-   resetCamera.current=null;intersection?.disconnect();observer?.disconnect();window.removeEventListener('resize',resize);
+   resetCamera.current=null;orbitCamera.current=null;topCamera.current=null;intersection?.disconnect();observer?.disconnect();window.removeEventListener('resize',resize);
    if(cancelGesture)canvas.removeEventListener('pointercancel',cancelGesture);
    gizmos?.dispose();engine?.stopRenderLoop();scene?.dispose();engine?.dispose();
   };
@@ -196,6 +201,9 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
    <p className="text-xs text-ink-muted">{t.help}</p>
    <div className="flex flex-wrap gap-2 items-center pt-1">
     <Button type="button" size="sm" variant="outline" disabled={failed} onClick={()=>resetCamera.current?.()}>{language==='ar'?'إعادة ضبط الكاميرا':'Reset camera'}</Button>
+    <Button type="button" size="sm" variant="outline" disabled={failed||dragging} aria-label={language==='ar'?'تدوير الكاميرا يسارًا':'Orbit camera left'} onClick={()=>orbitCamera.current?.(-1)}>↶ 90°</Button>
+    <Button type="button" size="sm" variant="outline" disabled={failed||dragging} aria-label={language==='ar'?'تدوير الكاميرا يمينًا':'Orbit camera right'} onClick={()=>orbitCamera.current?.(1)}>↷ 90°</Button>
+    <Button type="button" size="sm" variant="outline" disabled={failed||dragging} onClick={()=>topCamera.current?.()}>{language==='ar'?'من أعلى':'Top view'}</Button>
     <label className="text-xs flex gap-1 items-center"><input type="checkbox" checked={powerSaving} onChange={e=>setPowerSaving(e.target.checked)}/>{language==='ar'?'تقليل معدل الرسم':'Limit rendering to ~30 FPS'}</label>
    </div>
    {edit&&<div className="space-y-1 pt-2">
