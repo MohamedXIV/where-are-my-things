@@ -396,3 +396,45 @@ checked(JSON.stringify(ok(await read(owner,space),'Protected layout'))===JSON.st
 console.log('PASS: scoped cloud trip movement permits unrelated box, protects ancestor relocation and retains data');
 checked(ok(await moveContainer(owner,{...backArgs,p_expected_version:racedBox.version,p_expected_node_version:racedNode.version,p_allocation_id:racedBox.allocations[0].id,p_from_node_id:racedNode.parentId,p_to_node_id:floorNode}),'Trip protected').status==='conflict','Container movement blocked in trip workspace');
 console.log('PASS: container and relocation HTTP checks, nested contents, replay, concurrency and protected subtree; total '+(passed-beforeContainers));
+
+
+// Ordinary deletion is an idempotent, versioned command. Test against real binary Storage.
+const beforeDelete=passed;
+const deleteItem=(who,id,version,op=randomUUID())=>rpc(who,'inventory_delete_item',{...actorArgs(who,space),p_operation_id:op,p_item_id:id,p_expected_version:version});
+const deleteFixture=randomUUID();
+ok(await rpc(owner,'inventory_create',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_entity_id:deleteFixture,p_kind:'item',p_name:'Deletion fixture',p_node_id:floorNode,p_quantity:2}),'Create deletion fixture');
+const deletePhotoId=randomUUID(),deletePhotoArgs={...actorArgs(owner,space),p_item_id:deleteFixture,p_photo_id:deletePhotoId,p_byte_size:jpeg.length,p_thumb_byte_size:jpeg.length};
+const deletePair=ok(await rpc(owner,'photo_reserve_pair',deletePhotoArgs),'Reserve deletion pair');
+for(const path of [deletePair.path,deletePair.thumbPath]){const response=await object(owner,path,'POST',jpeg);checked(response.ok,'Deletion fixture image uploaded');await response.arrayBuffer();}
+checked(ok(await rpc(owner,'photo_finalize',{...actorArgs(owner,space),p_photo_id:deletePhotoId}),'Finalize deletion pair').status==='ready','Deletion pair ready');
+const pendingDeletePhotoId=randomUUID();
+const pendingDeletePair=ok(await rpc(owner,'photo_reserve_pair',{...deletePhotoArgs,p_photo_id:pendingDeletePhotoId}),'Reserve unfinished deletion pair');
+const pendingDeleteUpload=await object(owner,pendingDeletePair.path,'POST',jpeg);checked(pendingDeleteUpload.ok,'Unfinished photo uploaded');await pendingDeleteUpload.arrayBuffer();
+const beforeProtectedDelete=ok(await snapshotOf(owner),'Deletion baseline');
+denied(await deleteItem(viewer,deleteFixture,1),'Viewer delete denied');
+denied(await deleteItem(outsider,deleteFixture,1),'Outsider delete denied');
+checked(!(await rpc(null,'inventory_delete_item',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_item_id:deleteFixture,p_expected_version:1})).ok,'Anonymous delete denied');
+checked(ok(await deleteItem(owner,content,protectedBefore.items.find(i=>i.id===content).version),'Trip item deletion').status==='conflict','Trip-linked item protected');
+checked(ok(await deleteItem(owner,outer,racedBox.version),'Container deletion').status==='conflict','Container identity protected');
+checked(ok(await deleteItem(owner,deleteFixture,999),'Stale deletion').status==='conflict','Version protected');
+checked(JSON.stringify(ok(await snapshotOf(owner),'Rejected deletes'))===JSON.stringify(beforeProtectedDelete),'Rejected deletes preserve snapshot');
+const deleteOp=randomUUID();
+checked(ok(await deleteItem(editor,deleteFixture,1,deleteOp),'Editor deletion').status==='ok','Editor may delete ordinary unprotected item');
+checked(ok(await deleteItem(editor,deleteFixture,1,deleteOp),'Exact deletion retry').status==='already_processed','Deletion receipt idempotent');
+denied(await deleteItem(editor,deleteFixture,2,deleteOp),'Receipt mismatch','22023');
+checked(ok(await deleteItem(owner,deleteFixture,1),'Competing delete').status==='conflict','New delete after deletion conflicts');
+const afterOrdinaryDelete=ok(await snapshotOf(owner),'After deletion');
+checked(!afterOrdinaryDelete.items.some(i=>i.id===deleteFixture),'Deleted item absent from snapshot');
+checked(JSON.stringify(afterOrdinaryDelete.nodes)===JSON.stringify(beforeProtectedDelete.nodes)&&JSON.stringify(afterOrdinaryDelete.trips)===JSON.stringify(beforeProtectedDelete.trips),'Hierarchy and trips unchanged');
+checked(!afterOrdinaryDelete.photoPreviews.some(p=>p.itemId===deleteFixture),'Deleted previews absent');
+for(const who of [owner,editor,viewer])for(const path of [deletePair.path,deletePair.thumbPath,pendingDeletePair.path])await refused(await object(who,path),'Deleted item image inaccessible');
+denied(await rpc(owner,'photo_reserve_pair',{...deletePhotoArgs,p_photo_id:randomUUID()}),'Cannot reserve after deletion');
+denied(await rpc(owner,'photo_finalize',{...actorArgs(owner,space),p_photo_id:pendingDeletePhotoId}),'Cannot finalize after deletion');
+const cleanupAfterDelete=ok(await cleanupList(serviceActor),'Deleted item cleanup manifest');
+checked(cleanupAfterDelete.some(p=>p.photoId===deletePhotoId&&p.paths.length===2)&&cleanupAfterDelete.some(p=>p.photoId===pendingDeletePhotoId&&p.paths.length===1),'Ready and unfinished photos queued for cleanup');
+const lentFixture=randomUUID();
+ok(await rpc(owner,'inventory_create',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_entity_id:lentFixture,p_kind:'item',p_name:'Lent deletion fixture',p_node_id:floorNode,p_quantity:1}),'Create lent fixture');
+const lend=await rpc(owner,'inventory_move',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_belonging_id:lentFixture,p_expected_version:1,p_from_node_id:floorNode,p_from_state:'stored',p_from_lent_to:null,p_to_node_id:null,p_to_state:'lent',p_lent_to:'Synthetic borrower',p_quantity:1,p_note:null});
+checked(ok(lend,'Lend fixture').status==='ok','Lent fixture moved');
+checked(ok(await deleteItem(owner,lentFixture,2),'Lent deletion').status==='conflict','Lent item protected');
+console.log('PASS: '+(passed-beforeDelete)+' guarded cloud ordinary deletion checks');
