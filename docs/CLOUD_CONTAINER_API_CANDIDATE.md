@@ -1,0 +1,7 @@
+# Cloud container API candidate
+
+Disposable CI only. Dedicated creation of a single stored physical box/bag plus its linked node and allocation, with a movement receipt and exact operation replay. The snapshot adds nullable containerNodeId; existing clients can ignore it. Move requires exact item/node versions, exact allocation ID and source/target node. Reuse the existing atomic movement implementation under the same advisory locks, with exact dedicated request receipt, active owner/editor verification and role-row locking. Reject legacy ordinary container moves except prior exact receipts. Require valid source/target ancestry; reject self/descendant, missing or foreign nodes, spatially linked descendants, and any nondeleted trip (conservative parity with local gate). No changes to dedicated travel workflows. No remote writes, new production flag or UI yet.
+
+CI creates migration with pinned CLI on localhost-only stack. HTTP tests create synthetic nested containers, test real authorization, replay, exact identity, protected subtree, competing writes and unchanged descendant rows. Candidate results must be reviewed before migration promotion. Cloud UI, offline durable command dispatch, travel-aware policy, spatial relocation and physical-device verification remain. No Gemini or encryption changes.
+
+Local #78 merged (CI #47371799837) verified actual nested container panel transfer. Local and cloud functional closure do not imply public release clearance.
