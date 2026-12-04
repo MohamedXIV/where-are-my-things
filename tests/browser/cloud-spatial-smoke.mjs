@@ -337,10 +337,10 @@ try{
  try{
   await button(restarted,'Refresh layout').click();
   await Promise.race([arrived,new Promise((_,reject)=>setTimeout(()=>reject(Error('read not intercepted')),15000))]);
-  await rpc(owner,'save_spatial_document',{...args(owner,space),p_expected_revision:16,p_document:{...doc,revision:17,name:'Reconnect refresh fixture'}});
+  await rpc(owner,'save_spatial_document',{...args(owner,space),p_expected_revision:16,p_document:{...doc,revision:17,rooms:doc.rooms.map((r,i)=>i===0?{...r,name:'Reconnect refresh fixture'}:r)}});
   await restarted.evaluate(()=>{for(let i=0;i<3;i++)window.dispatchEvent(new Event('online'));});
   releaseRead();
-  await restarted.waitForFunction(()=>document.body.innerText.includes('Reconnect refresh fixture'));
+  await restarted.getByRole('option',{name:'Reconnect refresh fixture',exact:true}).first().waitFor({state:'attached'});
   await ready(restarted);
   assert.equal(reads,2,'busy reconnect signals must coalesce into one fresh read');
  }finally{releaseRead();await restarted.unroute(routePattern,holdFirst);}
