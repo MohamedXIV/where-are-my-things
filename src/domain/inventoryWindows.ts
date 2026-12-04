@@ -51,3 +51,9 @@ export function openInventoryWindow(windows: readonly InventoryWindow[], id: str
 export function patchInventoryWindow(windows: readonly InventoryWindow[], id: string, patch: Partial<Omit<InventoryWindow, 'nodeId'>>, bounds: WindowBounds): InventoryWindow[] {
   return windows.map(w => w.nodeId === id ? { ...w, ...patch, rect: fitWindow(patch.rect ?? w.rect, bounds) } : w);
 }
+
+/** Small screens show the latest focused non-minimized panel, or two for comparison.
+ * Selection is presentation-only; it does not close or minimize other windows. */
+export function mobileInventoryWindows(windows:readonly InventoryWindow[],requestedCount:1|2):InventoryWindow[]{
+ return windows.filter(w=>!w.minimized).slice(-requestedCount).reverse();
+}
