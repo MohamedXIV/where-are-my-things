@@ -87,8 +87,14 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
    engine.setHardwareScalingLevel(Math.max(1,window.devicePixelRatio/1.5));
    const result=createBabylonSpatialScene(engine,projection,latest.current.allowedLocations,canvas,highlightZoneId);
    scene=result.scene;
-   applyReveal.current=result.setCompartmentReveal;
-   result.setCompartmentReveal(latest.current.interactive?revealLatest.current??null:null);
+   const applyCompartment=(value:CompartmentReveal|null)=>{
+    const shown=result.setCompartmentReveal(value);
+    if(shown&&value)canvas.dataset.compartmentReveal=value.zoneId;
+    else delete canvas.dataset.compartmentReveal;
+    return shown;
+   };
+   applyReveal.current=applyCompartment;
+   applyCompartment(latest.current.interactive?revealLatest.current??null:null);
    scene.skipPointerMovePicking=true;
    const camera=result.camera;
    const initial={alpha:camera.alpha,beta:camera.beta,radius:camera.radius,target:camera.target.clone()};
@@ -178,7 +184,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
   return ()=>{
    active=false;
    registerDropPicker?.(null);
-   delete canvas.dataset.gizmo;
+   delete canvas.dataset.gizmo;delete canvas.dataset.compartmentReveal;
    applyPreview.current=null;applyReveal.current=null;
    resetCamera.current=null;orbitCamera.current=null;topCamera.current=null;intersection?.disconnect();observer?.disconnect();window.removeEventListener('resize',resize);
    if(cancelGesture)canvas.removeEventListener('pointercancel',cancelGesture);
