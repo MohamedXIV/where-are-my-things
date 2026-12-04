@@ -1,11 +1,11 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import type {SpatialDocument} from '../domain/spatialDocument';
-import {newPendingSpatialEdit,spatialReplayState,type PendingSpatialEdit} from '../domain/pendingSpatialEdit';
+import {newPendingSpatialEdit,spatialReplayState,isSpatialValidationRejection,type PendingSpatialEdit} from '../domain/pendingSpatialEdit';
 import {cloudInventoryCache,cloudSpatialDrafts} from '../db/cloudInventoryCache';
 import {isAccessDenied} from '../services/inventoryService';
 import {pullSpatialDocument,pushSpatialDocument,isSpatialRevisionConflict} from '../services/spatialService';
 
-type Status='idle'|'loading'|'ready'|'offline'|'error'|'denied'|'pending'|'conflict';
+type Status='idle'|'loading'|'ready'|'offline'|'error'|'denied'|'pending'|'conflict'|'rejected';
 interface State {scope:string;document:SpatialDocument|null;loaded:boolean;status:Status;pending:PendingSpatialEdit|null;archives:PendingSpatialEdit[]}
 const initial=(scope:string):State=>({scope,document:null,loaded:false,status:'idle',pending:null,archives:[]});
 interface Policy {canStage:boolean;canReplay:boolean;allowed:ReadonlySet<string>}
@@ -44,6 +44,7 @@ export function useCloudSpatialDocument(actorId:string,spaceId:string,enabled:bo
     publish({...confirmed,pending:null});return;
    }
    if(result==='conflict'){publish({...confirmed,status:'conflict'});return;}
+   if(pending.rejection){publish({...confirmed,status:'rejected'});return;}
    publish({...confirmed,status:'pending'});
    if(!latest.current.visible||!latest.current.policy.canReplay||!valid()||!navigator.onLine)return;
    try{
@@ -60,6 +61,9 @@ export function useCloudSpatialDocument(actorId:string,spaceId:string,enabled:bo
       await cloudSpatialDrafts.acknowledge(actorId,spaceId,pending.id,fresh!);
       publish({...confirmed,document:fresh,pending:null});
      }else publish({...confirmed,document:fresh,status:disposition==='conflict'?'conflict':'pending'});
+    }else if(isSpatialValidationRejection(e)){
+     const rejected=await cloudSpatialDrafts.markRejected(actorId,spaceId,pending.id);
+     publish({...confirmed,pending:rejected,status:'rejected'});
     }else publish({...confirmed,status:'pending'});
    }
   }catch(e){
@@ -102,15 +106,17 @@ export function useCloudSpatialDocument(actorId:string,spaceId:string,enabled:bo
  },[actorId,spaceId,exclusive,reconcile,publish,valid]);
  const archiveConflict=useCallback(async()=>{
   const row=current.current.pending;
-  if(!valid()||!row||current.current.status!=='conflict'||!navigator.onLine||lock.current)return;
+  if(!valid()||!row||!['conflict','rejected'].includes(current.current.status)||!navigator.onLine||lock.current)return;
   lock.current=true;setSaving(true);
   try{await exclusive(async()=>{
    if(!valid())return;
    const server=await pullSpatialDocument(actorId,spaceId);
    if(!valid())return;
-   await cloudSpatialDrafts.archiveConflict(actorId,spaceId,row.id,server);
+   if(spatialReplayState(row,server)==='acknowledged'){
+    await cloudSpatialDrafts.acknowledge(actorId,spaceId,row.id,server!);
+   }else await cloudSpatialDrafts.archiveConflict(actorId,spaceId,row.id,server);
    await reconcile();
-  });}catch(e){if(valid())publish(isAccessDenied(e)?{...initial(scope),status:'denied'}:{...current.current,status:'conflict'});}
+  });}catch(e){if(valid())publish(isAccessDenied(e)?{...initial(scope),status:'denied'}:{...current.current,status:row.rejection?'rejected':'conflict'});}
   finally{lock.current=false;if(valid())setSaving(false);}
  },[actorId,spaceId,scope,exclusive,reconcile,publish,valid]);
  const data=enabled&&state.scope===scope?state:initial(scope);
