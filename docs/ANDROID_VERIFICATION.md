@@ -7,3 +7,5 @@ No native platform was previously committed. Use the official CLI to generate it
 The dependency changes and generated native project are initially ephemeral. Once the build is verified, capture the generated native source and lockfile in a follow-up; do not treat an APK alone as native support. Verify installation, offline cold launch, restart persistence, WebView file picker/camera/gallery, Arabic RTL, touch/WebGL, and permission/privacy behavior on emulator and actual hardware before release. No real household data.
 
 First Android run #47411625156 stopped before dependency installation because sdkmanager was not on the runner PATH. Set up Android explicitly via android-actions/setup-android and invoke the locally installed Capacitor CLI directly. Rebuild pending.
+
+Second Android run #47411955257 located SDK manager but setup-android v3 requested retired package `tools`. Verified action.yml exposes `packages` input; override to platform-tools only, then install specific platform/build tools. Third run pending.
