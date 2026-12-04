@@ -29,7 +29,7 @@ import {assertEnqueueBatch,pendingPhotoBytes,MAX_PENDING_COMMANDS,MAX_PENDING_PH
 import {itemDetailsDraft,prepareItemDetails,localDetailsPatch,historySchema} from '../itemDetails';
 import {cloudDetailId} from '../workspaceNavigation';
 import {emptyMetadata,prepareCapture} from '../captureMetadata';
-import {prepareMove,toCloudMove,moveDestination} from '../inventoryWrites';
+import {prepareMove,toCloudMove,toCloudContainerMove,moveDestination} from '../inventoryWrites';
 import {localInventoryReadModel,cloudInventoryReadModel} from '../inventoryReadModel';
 import {workspacePage,effectiveWorkspacePage} from '../workspaceNavigation';
 import {formatBreadcrumb as formatSharedBreadcrumb} from '../containment';
@@ -1303,6 +1303,8 @@ test('whole-container panel transfer validates exact node version, tree and spat
  const request=preparePanelTransfer(model,draft,policy);
  assert.deepEqual(request.container,identity);assert.equal(request.quantity,1);
  assert.throws(()=>toCloudMove(request),/Cloud container/);
+ assert.deepEqual(toCloudContainerMove(request),{kind:'move-container',itemId:item.id,version:1,containerNodeId:'box',nodeVersion:1,allocationId:'box-allocation',fromNodeId:'source',toNodeId:'dest',quantity:1});
+ assert.throws(()=>toCloudContainerMove({...request,containerAllocationId:undefined}),/Invalid container/);
  assert.throws(()=>preparePanelTransfer(model,{...draft,quantity:2},policy),/Container move/);
  assert.throws(()=>preparePanelTransfer(model,{...draft,container:{...identity,version:2}},policy),/Container move/);
  assert.throws(()=>preparePanelTransfer(model,{...draft,destinationNodeId:'child'},policy),/Container move/);
@@ -1330,4 +1332,18 @@ test('refresh gate coalesces reconnect signals and never queues writes',()=>{
  assert.equal(gate.consumeRefresh(),false);
  assert.equal(gate.release(),false);
  assert.equal(gate.busy,false);
+});
+
+test('cloud container commands are server-confirmed queue barriers with no fabricated allocation IDs',()=>{
+ const base=projectInventory(emptyCloud,cloudPrefix);
+ const create=inventoryCommand('s','container-create',{kind:'create-container',itemId:'new-box',containerNodeId:'new-box-node',name:'Box',parentId:'drawer',containerType:'box'});
+ const move=inventoryCommand('s','container-move',{kind:'move-container',itemId:'new-box',version:1,containerNodeId:'new-box-node',nodeVersion:1,allocationId:'exact-allocation',fromNodeId:'drawer',toNodeId:'bag',quantity:1});
+ assert.deepEqual(projectInventory(base,[create,cloudNode('later')]),base);
+ assert.deepEqual(projectInventory(base,[move,cloudNode('later')]),base);
+ assert.doesNotThrow(()=>assertEnqueueBatch([],[create]));
+ assert.doesNotThrow(()=>assertEnqueueBatch([],[move]));
+ assert.throws(()=>assertEnqueueBatch([cloudItem],[create]),/empty workspace queue/);
+ assert.throws(()=>assertEnqueueBatch([move],[cloudItem]),/empty workspace queue/);
+ assert.throws(()=>assertEnqueueBatch([],[create,move]),/empty workspace queue/);
+ assert.doesNotThrow(()=>assertEnqueueBatch([{...cloudItem,spaceId:'foreign'}],[create]));
 });
