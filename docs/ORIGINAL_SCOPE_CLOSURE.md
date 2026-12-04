@@ -16,8 +16,8 @@ Authority: APPROVED_PRODUCT_VISION.md, especially sections 7–18, and ROADMAP.m
 
 ## Ordered remaining work
 
-1. Complete local backup/restore browser regression with genuine bundled image bytes, spatial IDs/bindings, original-space preservation and malformed archive rejection (this PR, pending CI). Current ZIP remains plaintext and local-only; test with synthetic/demo data only.
-2. Finish the missing approved spatial capabilities: minimal doors/windows, safe subdivisions/appearance customization, compartment reveal. Keep versioned 2D/3D shared domain and cloud validation consistent; no speculative polygon/CAD expansion.
+1. Complete local backup/restore browser regression with genuine bundled image bytes, spatial IDs/bindings, original-space preservation and malformed archive rejection (PR #72 merged, CI #47337321576 passed). Current ZIP remains plaintext and local-only; test with synthetic/demo data only.
+2. Finish the missing approved spatial capabilities: minimal doors/windows (local slice in this follow-up, pending CI; coordinated cloud validator update remains), safe subdivisions/appearance customization, compartment reveal. Keep versioned 2D/3D shared domain and cloud validation consistent; no speculative polygon/CAD expansion.
 3. Complete real movable-container inventory transfers and cloud parity, including explicit physical move semantics, quantity/concurrency and travel restrictions. Cover photo lifecycle and actual capture/packing journeys.
 4. Test full offline/reconnect and concurrent writers, real 3D picking/gizmo interaction, mobile/PWA installation and update, Android packaging and physical-device checks.
 5. Track hosted integration and public-release blockers separately. Google OAuth was deferred; do not configure it or create hosted fixtures without approval. Security and encryption decisions must be resolved before real household data/public beta.
