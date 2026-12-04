@@ -175,7 +175,12 @@ try{
  await button('Save opening').click();await revision(8);
  const withOpenings=await readLayout();
  assert.equal(withOpenings.openings.length,2);
- await page.locator('svg[aria-label="2D floor plan"] [data-spatial-opening]').first().waitFor();
+ // Search previously focused the nightstand, including after reload. Openings
+ // intentionally do not appear in furniture-only focus.
+ await button('2D').click();
+ await page.locator('section').filter({has:page.getByRole('heading',{name:'Spatial layout (local)',exact:true})}).getByLabel('Room',{exact:true}).selectOption(withOpenings.rooms[0].id);
+ const openingMarkers=page.locator('svg[aria-label="2D floor plan"] [data-spatial-opening]');
+ await openingMarkers.first().waitFor();
  assert.equal(await page.locator('svg[aria-label="2D floor plan"] [data-spatial-opening]').count(),2);
  await button('Inventory mode').click();
  console.log('PASS: local door and window editing, shared persisted geometry and floor-plan symbols');
