@@ -1,0 +1,5 @@
+# Pending photo cancellation candidate
+
+Cancellation is a durable intent on the existing queue row, serialized with replay by Web Locks. Offline cancellation hides the pending preview and replaces upload dispatch with a cancellation RPC on reconnect. Existing ready photo returns conflict and stays visible on the server. Missing reservation is created and immediately revoked atomically using existing quota and identity checks; replay after lost response is safe. A reservation at its quota limit may block cancellation until maintenance policy is resolved. No deletion of uncertain queue rows; an acknowledged cancellation drains normally. Feature flag VITE_CLOUD_PHOTO_CANCEL_ALPHA. Requires current membership at replay, Web Locks at intent creation. Candidate HTTP/browser tests only; no hosted changes. Physical cleanup schedule, quota release and cross-device invalidation remain open.
+
+CI #47422016374 passed 14 cancellation HTTP checks plus real Chromium offline cancellation and reconnect without upload. Android #47422016137 passed. Canonical CLI migration 20261204204708_pending_photo_cancel_candidate.sql; rerun pending. No hosted changes.

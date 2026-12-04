@@ -31,3 +31,25 @@ No item is marked complete solely because a component exists. Update this checkl
 - #86 merged: scoped local panel travel protections, CI #47391202222; #87 merged: scoped local spatial relocation, CI #47395409916; #88 merged: ordinary legacy movement boundary, CI #47403472147.
 - #89 merged: canonical cloud trip-scoped movement migration and flagged UI, CI #47409094736 (67 container/relocation HTTP checks, browser unrelated transfer and protected ancestor). Hosted activation remains gated; container creation during a trip still conservatively blocked.
 - Android debug build candidate: see ANDROID_VERIFICATION.md. No physical-device evidence yet. Remaining original scope includes cloud deletion/reusable bag and photo lifecycle, capture/lending/quantity, offline cross-tab/device checks and PWA install/update. Security and hosted rollout remain independent gates.
+
+## Consolidated closure audit — 2026-12-04
+
+Verified merged:
+- #90 Android debug APK, CI #47415525021, Android #47415525238: package com.aynashyai.app, min SDK 24, target SDK 36. Generated native project and dependencies are ephemeral CI artifacts; persistent native source and physical-device tests remain.
+- #91 private photo revocation, CI #47419463484: 23 authenticated revocation checks.
+- #92 service-only physical cleanup, CI #47421627842: 12 real Storage API cleanup checks, tombstone retained. No scheduled production job or quota release.
+- #93 ready photo revocation UI, CI #47425223836: owner confirmation/cancel, viewer read-only and refreshed list; Android #47425223782.
+
+Verified on separate candidate heads, combined here pending exact-head CI:
+- #94 pending photo cancellation, CI #47425288947 and Android #47425288865: 14 HTTP checks, offline browser cancellation and reconnect without upload, canonical migration.
+- #95 guarded ordinary local soft deletion, CI #47425473734 and Android #47425473757: write-free rejection of trip-linked and container deletion, ordinary unrelated deletion preserves hierarchy, history and trips.
+
+### Remaining functional work (not new scope)
+1. Cloud versioned ordinary item deletion with photo revocation, trip/lending/containment safeguards, explicit conflict handling and browser evidence. Dedicated safe container deletion remains unresolved (never cascade silently).
+2. Reusable physical travel bags and packing/unpacking cloud parity; check reservations and quantity conservation against concurrent commands.
+3. Photo cleanup scheduling/retention and quota policy, legacy thumbnail backfill, cancellation at quota, cross-device already-loaded preview invalidation.
+4. Complete real capture/search/lending/return/quantity split journeys in both languages, concurrent tabs and offline restart; distinguish deliberately authorization-gated cloud cold start from local-first access.
+5. PWA install/update, persistent Android native source/lockfile, camera/gallery/permissions/touch and physical GPU/device verification.
+6. Hosted synthetic multi-device, OAuth and actual deployment verification only after explicit approval and the security track. No real household data before security release gates. Encryption RFC #71 and Gemini remain separate.
+
+The original vision's main spatial and inventory foundations are implemented and browser-tested, but the original functional closure and release verification are NOT complete. Do not close outstanding tracking issues or mark the product release-ready on build success alone. No paid services or hosted changes.

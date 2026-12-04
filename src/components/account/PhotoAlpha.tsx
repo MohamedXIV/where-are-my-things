@@ -10,9 +10,11 @@ const copy={
  en:{title:'Private photos',select:'Choose a belonging',add:'Add photo',retry:'Retry upload',refresh:'Refresh photos',pending:'A compressed photo is saved on this device, awaiting upload.',empty:'No photos',view:'View photo',error:'Photo operation could not finish. Any queued upload is retained.',preparing:'Working…',close:'Close photo',choose:'Select image (JPEG, PNG or other supported format)',failed:'Cannot display photo'},
  ar:{title:'الصور الخاصة',select:'اختر مقتنى',add:'إضافة صورة',retry:'إعادة محاولة الرفع',refresh:'تحديث الصور',pending:'صورة مضغوطة محفوظة على الجهاز في انتظار الرفع.',empty:'لا توجد صور',view:'عرض الصورة',error:'تعذرت عملية الصور. أي رفع معلق ما زال محفوظًا.',preparing:'جارٍ العمل…',close:'إغلاق الصورة',choose:'اختر صورة (JPEG أو PNG أو صيغة مدعومة)',failed:'تعذر عرض الصورة'},
 } as const;
-export function PhotoAlpha({actorId,spaceId,canWrite,items,confirmedIds,pendingCount,enqueue,fixedItemId,revoke}:{actorId:string;spaceId:string;canWrite:boolean;items:{id:string;name:string}[];confirmedIds:string[];pendingCount:number;fixedItemId?:string;enqueue:(p:PendingPhoto)=>Promise<void>;revoke?:(itemId:string,photoId:string)=>Promise<void>}){
+export function PhotoAlpha({actorId,spaceId,canWrite,items,confirmedIds,pendingCount,enqueue,fixedItemId,revoke,pendingPhotos=[],cancelPending}:{actorId:string;spaceId:string;canWrite:boolean;items:{id:string;name:string}[];confirmedIds:string[];pendingCount:number;fixedItemId?:string;enqueue:(p:PendingPhoto)=>Promise<void>;revoke?:(itemId:string,photoId:string)=>Promise<void>;pendingPhotos?:PendingPhoto[];cancelPending?:(itemId:string,photoId:string)=>Promise<void>}){
  const language=useAppStore(s=>s.language);const t=copy[language];
  const removeCopy=language==='ar'?{remove:'إزالة الصورة',confirm:'تأكيد الإزالة',cancel:'إلغاء',warning:'سيُمنع الوصول إلى الصورة. إزالة الملف من التخزين عملية منفصلة.'}:{remove:'Remove photo',confirm:'Confirm photo removal',cancel:'Cancel removal',warning:'Access to this photo will be revoked. Physical storage cleanup is separate.'};
+ const cancelCopy=language==='ar'?{cancel:'إلغاء رفع الصورة',confirm:'تأكيد إلغاء الرفع',queued:'إلغاء الرفع في انتظار المزامنة',warning:'لن يستمر الرفع بعد تسجيل الإلغاء. إذا اكتمل على السيرفر بالفعل، يجب مراجعة التعارض.'}:{cancel:'Cancel photo upload',confirm:'Confirm upload cancellation',queued:'Upload cancellation awaiting sync',warning:'The upload will not resume after cancellation is saved. If it already finished on the server, review the conflict.'};
+ const [cancelId,setCancelId]=useState<string|null>(null);
  const [removing,setRemoving]=useState<string|null>(null);
  const [itemId,setItemId]=useState('');
  const [photos,setPhotos]=useState<CloudPhoto[]>([]);
@@ -37,7 +39,7 @@ export function PhotoAlpha({actorId,spaceId,canWrite,items,confirmedIds,pendingC
  },[actorId,spaceId]);
  useEffect(()=>{
   let alive=true;
-  closePhoto();setPhotos([]);setRemoving(null);
+  closePhoto();setPhotos([]);setRemoving(null);setCancelId(null);
   if(selected&&confirmed)listPhotos(actorId,spaceId,selected).then(p=>{if(alive)setPhotos(p);}).catch(()=>{if(alive)setError(true);});
   return()=>{alive=false;};
  },[actorId,spaceId,selected,confirmed,pendingCount]);
@@ -64,6 +66,8 @@ export function PhotoAlpha({actorId,spaceId,canWrite,items,confirmedIds,pendingC
   {error&&<p role="alert" className="text-sm text-red-600">{t.error}</p>}
   {pendingCount>0&&<p className="rounded-lg bg-accent-soft p-2 text-sm">{pendingCount} · {t.pending}</p>}
   {selected&&<>
+   {cancelPending&&pendingPhotos.map(p=><div key={p.photoId} className="text-sm">{p.cancelRequested?<p role="status">{cancelCopy.queued}</p>:canWrite&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>setCancelId(p.photoId)}>{cancelCopy.cancel}</Button>}</div>)}
+   {cancelId&&cancelPending&&<div className="rounded-lg border border-border-hairline p-3 space-y-2"><p className="text-sm">{cancelCopy.warning}</p><Button variant="outline" disabled={busy} onClick={()=>setCancelId(null)}>{removeCopy.cancel}</Button><Button disabled={busy||!canWrite||!pendingPhotos.some(p=>p.photoId===cancelId&&!p.cancelRequested)} onClick={()=>void run(async g=>{await cancelPending(selected,cancelId);if(generation.current===g)setCancelId(null);})}>{cancelCopy.confirm}</Button></div>}
    {canWrite&&<><Input ref={input} aria-label={t.choose} type="file" accept="image/*" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void pick(f);}}/><p className="text-xs text-ink-muted">{t.add} · JPEG ≤ 512 KiB</p></>}
    <Button variant="ghost" disabled={busy||!confirmed} onClick={()=>void run(async g=>{closePhoto();const rows=await listPhotos(actorId,spaceId,selected);if(generation.current===g)setPhotos(rows);})}>{t.refresh}</Button>
    {!photos.length&&!busy&&!pendingCount&&!error&&<p className="text-sm text-ink-muted">{t.empty}</p>}

@@ -7,7 +7,7 @@ const reservation=z.object({path:z.string(),ready:z.boolean(),thumbPath:z.string
 const status=z.object({status:z.enum(['missing','ready'])});
 const photo=z.object({id:z.string(),path:z.string(),byteSize:z.number().int().positive().max(MAX_PHOTO_BYTES),thumbPath:z.string().nullish(),thumbByteSize:z.number().int().positive().max(MAX_THUMB_BYTES).nullish(),canRevoke:z.boolean().optional()});
 export type CloudPhoto=z.infer<typeof photo>;
-export interface PendingPhoto {spaceId:string;itemId:string;photoId:string;blob:Blob;thumb?:Blob;createdAt:string}
+export interface PendingPhoto {spaceId:string;itemId:string;photoId:string;blob:Blob;thumb?:Blob;createdAt:string;cancelRequested?:boolean}
 async function rpc(name:string,args:Record<string,unknown>):Promise<unknown>{
  if(!supabase)throw new Error('Backend unavailable');
  const {data,error}=await supabase.rpc(name,args);
@@ -48,4 +48,11 @@ export async function syncPhoto(actorId:string,p:PendingPhoto){
 export async function revokeReadyPhoto(actorId:string,spaceId:string,itemId:string,photoId:string){
  const result=z.object({status:z.enum(['revoked','conflict'])}).parse(await rpc('photo_revoke',{p_actor_id:actorId,p_space_id:spaceId,p_item_id:itemId,p_photo_id:photoId,p_mode:'delete'}));
  if(result.status!=='revoked')throw Error('Photo changed; refresh first');
+}
+
+/** A cancellation receipt is not a successful upload. Never resume upload after intent is durable. */
+export async function syncPhotoCancellation(actorId:string,p:PendingPhoto):Promise<'ok'|'conflict'>{
+ if(!p.cancelRequested)throw Error('Missing cancellation intent');
+ const result=z.object({status:z.enum(['revoked','conflict'])}).parse(await rpc('photo_cancel_pending',{p_actor_id:actorId,p_space_id:p.spaceId,p_item_id:p.itemId,p_photo_id:p.photoId,p_byte_size:p.blob.size,p_thumb_byte_size:p.thumb?.size??null}));
+ return result.status==='revoked'?'ok':'conflict';
 }

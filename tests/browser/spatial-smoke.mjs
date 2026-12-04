@@ -601,6 +601,29 @@ try{
  assert.deepEqual(afterLegacy.belongings.find(b=>b.id==='fixture-content'),beforeLegacy.belongings.find(b=>b.id==='fixture-content'));
  console.log('PASS: legacy item dialog rejects trip-linked movement without writes and permits unrelated movement');
 
+ // Direct deletion must not orphan container nodes or trip references.
+ for(const protectedId of ['fixture-content','trip-free-box-item']){
+  await page.goto(base+'/items/'+protectedId);
+  await button('Delete').click();
+  const dialog=page.getByRole('dialog');
+  const before=await readWorkspace(fixtureId);
+  await dialog.getByRole('button',{name:'Delete',exact:true}).click();
+  await dialog.getByRole('alert').filter({hasText:'Item cannot be deleted'}).waitFor();
+  assert.deepEqual(await readWorkspace(fixtureId),before,'protected deletion is write-free');
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ }
+ await page.goto(base+'/items/trip-unrelated-item');
+ const beforeDelete=await readWorkspace(fixtureId);
+ await button('Delete').click();await page.getByRole('dialog').getByRole('button',{name:'Delete',exact:true}).click();
+ await page.waitForURL('**/items');
+ const afterDelete=await readWorkspace(fixtureId);
+ const deleted=afterDelete.belongings.find(b=>b.id==='trip-unrelated-item');
+ assert.ok(deleted.deletedAt);
+ assert.equal(deleted.version,beforeDelete.belongings.find(b=>b.id===deleted.id).version+1);
+ for(const key of ['trips','nodes','spatialDocuments','movements','packingTemplates'])assert.deepEqual(afterDelete[key],beforeDelete[key]);
+ console.log('PASS: local guarded ordinary deletion preserves trip, hierarchy and movement history');
+
+
 
 
 
