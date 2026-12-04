@@ -242,6 +242,73 @@ try{
  let returned=false;
  for(let i=0;i<50;i++){const allocations=await stored();if(allocations.some(a=>a.nodeId===node&&a.quantity===1)){assert.equal(allocations.reduce((sum,a)=>sum+a.quantity,0),1);returned=true;break;}await new Promise(r=>setTimeout(r,100));}
  assert.equal(returned,true,'mobile chooser must transfer to another open but hidden panel');
+ // Actual canvas drag: identify rendered teal marker pixels in a composited
+ // screenshot, then use pointer events. No scene internals or test-only picker.
+ await restarted.setViewportSize({width:1440,height:2600});
+ await restarted.getByLabel('Room',{exact:true}).selectOption(doc.rooms[0].id);
+ await button(restarted,'3D').click();
+ const canvas=restarted.locator('canvas[aria-label="3D workspace"][data-render-state="ready"]');
+ await canvas.waitFor();
+ await button(restarted,'Top view').click();
+ await canvas.scrollIntoViewIfNeeded();
+ await handle.scrollIntoViewIfNeeded();
+ await restarted.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+ const canvasBounds=await canvas.boundingBox(),sourceBounds=await handle.boundingBox();
+ assert.ok(canvasBounds&&sourceBounds);
+ const png=await canvas.screenshot();
+ const candidates=await restarted.evaluate(async data=>{
+  const image=new Image();image.src='data:image/png;base64,'+data;await image.decode();
+  const bitmap=document.createElement('canvas');bitmap.width=image.naturalWidth;bitmap.height=image.naturalHeight;
+  const ctx=bitmap.getContext('2d');ctx.drawImage(image,0,0);
+  const {width:w,height:h}=bitmap,pixels=ctx.getImageData(0,0,w,h).data;
+  const mask=new Uint8Array(w*h);
+  for(let i=0;i<mask.length;i++){const r=pixels[4*i],g=pixels[4*i+1],b=pixels[4*i+2];if(g>r+35&&b>r+35&&g>60&&Math.abs(g-b)<65)mask[i]=1;}
+  const found=[];
+  for(let i=0;i<mask.length;i++){
+   if(mask[i]!==1)continue;
+   const queue=[i];mask[i]=2;let sx=0,sy=0;
+   for(let j=0;j<queue.length;j++){
+    const v=queue[j],x=v%w,y=Math.floor(v/w);sx+=x;sy+=y;
+    for(const next of [x>0?v-1:-1,x+1<w?v+1:-1,y>0?v-w:-1,y+1<h?v+w:-1]){
+     if(next>=0&&mask[next]===1){mask[next]=2;queue.push(next);}
+    }
+   }
+   if(queue.length>=5){const x=sx/queue.length,y=sy/queue.length;let nearest=queue[0],distance=Infinity;for(const v of queue){const dx=v%w-x,dy=Math.floor(v/w)-y,d=dx*dx+dy*dy;if(d<distance){nearest=v;distance=d;}}found.push({x:(nearest%w+0.5)/w,y:(Math.floor(nearest/w)+0.5)/h,size:queue.length});}
+  }
+  return found.sort((a,b)=>b.size-a.size).slice(0,20);
+ },png.toString('base64'));
+ assert.ok(candidates.length,'rendered authorized marker pixels must be visible');
+ const currentCanvas=await canvas.boundingBox(),currentHandle=await handle.boundingBox();
+ assert.ok(currentCanvas&&currentHandle);
+ const sx=currentHandle.x+currentHandle.width/2,sy=currentHandle.y+currentHandle.height/2;
+ assert.equal((await hit(sx,sy)).label,'Drag or choose destination: Browser passport');
+ await restarted.mouse.move(sx,sy);await restarted.mouse.down();
+ let accepted=false;
+ try{
+  await restarted.mouse.move(sx+12,sy,{steps:3});
+  for(const candidate of candidates){
+   const x=currentCanvas.x+candidate.x*currentCanvas.width,y=currentCanvas.y+candidate.y*currentCanvas.height;
+   if((await hit(x,y)).tag!=='CANVAS')continue;
+   await restarted.mouse.move(x,y,{steps:12});
+   try{await restarted.locator('[data-world-drop-over="true"]').waitFor({timeout:700});accepted=true;break;}catch{}
+  }
+  assert.equal(accepted,true,'real canvas ray must resolve the linked destination');
+ }finally{await restarted.mouse.up();}
+ await button(restarted,'Confirm move').waitFor();
+ assert.equal(await panelsOwner.getByLabel('Destination',{exact:true}).inputValue(),destination);
+ assert.equal((await stored())[0].nodeId,node);
+ await button(restarted,'Confirm move').click();
+ for(let i=0;i<100;i++){if((await stored())[0].nodeId===destination)break;await new Promise(r=>setTimeout(r,100));}
+ assert.equal((await stored())[0].nodeId,destination);
+ await shelf.getByText('Browser passport',{exact:true}).waitFor();
+ await shelf.getByRole('button',{name:'Drag or choose destination: Browser passport'}).click();
+ await panelsOwner.getByLabel('Destination',{exact:true}).selectOption(node);
+ await button(restarted,'Confirm move').click();
+ for(let i=0;i<100;i++){if((await stored())[0].nodeId===node)break;await new Promise(r=>setTimeout(r,100));}
+ assert.equal((await stored())[0].nodeId,node);
+ await button(restarted,'2D').click();
+ console.log('PASS: actual WebGL canvas ray drop opens confirmation, server moves exact allocation and returns it');
+
  await restarted.setViewportSize({width:1440,height:1100});
  await button(restarted,'Refresh layout').click();await ready(restarted);
  await button(restarted,'Build mode').click();
