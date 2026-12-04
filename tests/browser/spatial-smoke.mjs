@@ -84,13 +84,17 @@ try{
  await page.locator('section').filter({has:page.getByRole('heading',{name:'Spatial layout (local)',exact:true})}).getByLabel('Room',{exact:true}).selectOption(doc.rooms[0].id);
  await button('3D').click();
  await page.getByLabel('3D furniture selection').selectOption(furniture.id);
+ await page.locator('canvas[aria-label="3D workspace"]').scrollIntoViewIfNeeded();
+ await page.locator('canvas[aria-label="3D workspace"]').scrollIntoViewIfNeeded();
  await page.locator('canvas[data-render-state="ready"][data-gizmo="move"]').waitFor();
  await button('Move +X').click();
  await button('Discard 3D edit').click();
  assert.equal((await readLayout()).revision,5);
+ await page.locator('canvas[aria-label="3D workspace"]').scrollIntoViewIfNeeded();
  await page.locator('canvas[data-render-state="ready"][data-gizmo="move"]').waitFor();
  await button('Move +X').click();
  await button('Rotate gizmo').click();
+ await page.locator('canvas[aria-label="3D workspace"]').scrollIntoViewIfNeeded();
  await page.locator('canvas[data-render-state="ready"][data-gizmo="rotate"]').waitFor();
  await button('Turn +15°').click();
  await button('Save 3D edit').click();
