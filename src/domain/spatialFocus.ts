@@ -17,6 +17,6 @@ export function spatialFocusSlice(doc:SpatialDocument,requested:SpatialFocus):Sp
  const roomId=focus.kind==='room'?focus.roomId:item!.roomId;
  const furniture=doc.furniture.filter(f=>focus.kind==='object'?f.id===focus.furnitureId:f.roomId===roomId);
  const ids=new Set(furniture.map(f=>f.id));
- return {...doc,rooms:doc.rooms.filter(r=>r.id===roomId),furniture,
+ return {...doc,rooms:doc.rooms.filter(r=>r.id===roomId),furniture,...(doc.openings?{openings:doc.openings.filter(o=>focus.kind==='room'&&o.roomId===roomId)}:{}),
   zones:doc.zones.filter(z=>z.anchor.kind==='room'?focus.kind==='room'&&z.anchor.roomId===roomId:ids.has(z.anchor.furnitureId))};
 }
