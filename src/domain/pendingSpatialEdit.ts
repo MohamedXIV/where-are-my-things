@@ -9,10 +9,11 @@ const metadata=z.object({
  expectedRevision:z.number().int().positive().max(2147483646).nullable(),
  createdAt:z.string().datetime(),
  document:z.unknown(),
+ rejection:z.literal('22023').optional(),
 }).strict();
 
 export interface PendingSpatialEdit{
- id:string;actorId:string;spaceId:string;expectedRevision:number|null;createdAt:string;document:SpatialDocument;
+ id:string;actorId:string;spaceId:string;expectedRevision:number|null;createdAt:string;document:SpatialDocument;rejection?:'22023';
 }
 
 export function parsePendingSpatialEdit(input:unknown,actorId:string,spaceId:string):PendingSpatialEdit{
@@ -39,4 +40,13 @@ export function spatialReplayState(pending:PendingSpatialEdit,server:SpatialDocu
  if(current&&JSON.stringify(current)===JSON.stringify(row.document))return 'acknowledged';
  if(row.expectedRevision===null)return current===null?'ready':'conflict';
  return current&&current.id===row.document.id&&current.revision===row.expectedRevision?'ready':'conflict';
+}
+
+/** Only a definitive server validation rejection permits archiving an otherwise replayable edit. */
+export function canArchiveSpatialEdit(pending:PendingSpatialEdit,server:SpatialDocument|null):boolean{
+ const disposition=spatialReplayState(pending,server);
+ return disposition==='conflict'||(disposition==='ready'&&pending.rejection==='22023');
+}
+export function isSpatialValidationRejection(error:unknown):boolean{
+ return typeof error==='object'&&error!==null&&'code' in error&&error.code==='22023';
 }

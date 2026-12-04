@@ -1,4 +1,4 @@
-import {newPendingSpatialEdit,parsePendingSpatialEdit,spatialReplayState} from '../pendingSpatialEdit';
+import {newPendingSpatialEdit,parsePendingSpatialEdit,spatialReplayState,canArchiveSpatialEdit,isSpatialValidationRejection} from '../pendingSpatialEdit';
 import {translateFurniture,resizeFurniture,rotateFurniture,resizeFurnitureHeight,MANIPULATION} from '../spatialManipulation';
 import {spatialGeometryIndex} from '../spatialGeometry';
 import {spatialZoneLabel} from '../spatialLabels';
@@ -1020,4 +1020,20 @@ test('pending initial layout creation is replayable only against an empty worksp
  assert.equal(spatialReplayState(row,null),'ready');
  assert.equal(spatialReplayState(row,doc),'acknowledged');
  assert.equal(spatialReplayState(row,{...doc,id:'other'}),'conflict');
+});
+
+test('definitive spatial rejection survives persistence and permits safe archive, never acknowledges by revision alone',()=>{
+ const current=spatialFixture();
+ const next=editFurnitureTransform(current,1,'desk',translateFurniture(current.furniture[0],{x:0.5,z:0},false));
+ const row=newPendingSpatialEdit('actor','s','pending',now,current,next,1,new Set(['drawer']));
+ assert.equal(canArchiveSpatialEdit(row,current),false);
+ const rejected=parsePendingSpatialEdit({...row,rejection:'22023'},'actor','s');
+ assert.equal(rejected.rejection,'22023');
+ assert.equal(canArchiveSpatialEdit(rejected,current),true);
+ assert.equal(canArchiveSpatialEdit(rejected,next),false);
+ assert.equal(canArchiveSpatialEdit(row,{...next,name:'Other edit'}),true);
+ assert.throws(()=>parsePendingSpatialEdit({...row,rejection:'network'},'actor','s'));
+ for(const code of ['42501','40001','57014','PGRST000'])assert.equal(isSpatialValidationRejection({code}),false);
+ assert.equal(isSpatialValidationRejection({code:'22023'}),true);
+ assert.equal(isSpatialValidationRejection(new Error('Network error')),false);
 });

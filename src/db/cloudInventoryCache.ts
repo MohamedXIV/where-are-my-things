@@ -1,6 +1,6 @@
 import Dexie,{type Table} from 'dexie';
 import type {InventorySnapshot,PendingInventory} from '../services/inventoryService';
-import {parsePendingSpatialEdit,spatialReplayState,type PendingSpatialEdit} from '../domain/pendingSpatialEdit';
+import {parsePendingSpatialEdit,spatialReplayState,canArchiveSpatialEdit,type PendingSpatialEdit} from '../domain/pendingSpatialEdit';
 import type {SpatialDocument} from '../domain/spatialDocument';
 import {photoQueue} from './cloudPhotoQueue';
 import {assertConflictArchive,photoCommand,type CloudCommand,type QueueRow} from '../domain/cloudQueue';
@@ -100,11 +100,20 @@ export const cloudSpatialDrafts={
   await db.spatialDrafts.add(row);
  })),
  archives:(actorId:string,spaceId:string)=>withDb(actorId,async db=>(await db.spatialDraftArchives.where('spaceId').equals(spaceId).toArray()).map(row=>parsePendingSpatialEdit(row,actorId,spaceId))),
+ markRejected:(actorId:string,spaceId:string,expectedId:string)=>withDb(actorId,db=>db.transaction('rw',db.spatialDrafts,async()=>{
+  const existing=await db.spatialDrafts.get(spaceId);
+  if(!existing)throw new Error('Spatial draft changed');
+  const row=parsePendingSpatialEdit(existing,actorId,spaceId);
+  if(row.id!==expectedId)throw new Error('Spatial draft changed');
+  const rejected:PendingSpatialEdit={...row,rejection:'22023'};
+  await db.spatialDrafts.put(rejected);
+  return rejected;
+ })),
  archiveConflict:(actorId:string,spaceId:string,expectedId:string,server:SpatialDocument|null)=>withDb(actorId,db=>db.transaction('rw',db.spatialDrafts,db.spatialDraftArchives,async()=>{
   const existing=await db.spatialDrafts.get(spaceId);
   if(!existing)throw new Error('Spatial draft changed');
   const row=parsePendingSpatialEdit(existing,actorId,spaceId);
-  if(row.id!==expectedId||spatialReplayState(row,server)!=='conflict')throw new Error('Refresh conflict before archiving');
+  if(row.id!==expectedId||!canArchiveSpatialEdit(row,server))throw new Error('Refresh conflict before archiving');
   await db.spatialDraftArchives.add(row);
   await db.spatialDrafts.delete(spaceId);
  })),
