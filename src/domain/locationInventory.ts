@@ -1,3 +1,4 @@
+import {validateContainerDraft,type ContainerIdentity} from './containerTransfer';
 import type { InventoryReadModel } from './inventoryReadModel';
 import { prepareMove, type MoveItem, type MoveRequest } from './inventoryWrites';
 import type { SearchableBelonging, SearchNode } from './search';
@@ -33,11 +34,14 @@ export interface PanelTransferDraft {
   destinationNodeId: string;
   destinationZoneId?: string;
   quantity: number;
+  container?:ContainerIdentity;
 }
 
 export interface PanelTransferPolicy {
   blockedNodeIds: ReadonlySet<string>;
   blockedItemIds: ReadonlySet<string>;
+  allowContainers?:boolean;
+  fixedSpatialNodeIds?:ReadonlySet<string>;
 }
 
 export function canTransferPanelRow(item: LocationInventoryItem & { isContainer: boolean }, nodeId: string, policy: PanelTransferPolicy): boolean {
@@ -55,7 +59,11 @@ export function preparePanelTransfer<T extends LocationInventoryItem & { isConta
   }
   const row = locationInventoryRows(model, draft.sourceNodeId).find(r => r.item.id === draft.itemId && r.allocation.id === draft.allocationId);
   if (!row || row.item.version !== draft.version) throw new Error('Belonging changed; choose it again');
-  if (!canTransferPanelRow(row.item, draft.sourceNodeId, policy) || policy.blockedNodeIds.has(draft.destinationNodeId)) {
+  if(row.item.isContainer){
+    const container=validateContainerDraft(model,row.item,draft,policy);
+    return {...prepareMove(row.item,{sourceId:row.allocation.id,state:'stored',nodeId:draft.destinationNodeId,borrower:'',quantity:1,note:''},model.nodes),container};
+  }
+  if (draft.container || !canTransferPanelRow(row.item, draft.sourceNodeId, policy) || policy.blockedNodeIds.has(draft.destinationNodeId)) {
     throw new Error('Use the dedicated packing or container workflow');
   }
   return prepareMove(row.item, { sourceId: row.allocation.id, state: 'stored', nodeId: draft.destinationNodeId, borrower: '', quantity: draft.quantity, note: '' }, model.nodes);

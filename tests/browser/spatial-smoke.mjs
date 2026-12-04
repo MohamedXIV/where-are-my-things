@@ -294,6 +294,66 @@ try{
  assert.deepEqual(await readWorkspace(restoredId),restored);
  assert.deepEqual(await readWorkspace(originalId),original);
  console.log('PASS: real ZIP export/import, original data preserved, restored spatial bindings and photo bytes, malformed archive rejected');
+ // A synthetic trip-free fixture in an isolated workspace exercises the actual panel writer.
+ const fixtureId='container-smoke-space';
+ const sample=original.belongings.find(b=>b.id==='item-winter-box-belonging');
+ const sweater=original.belongings.find(b=>b.id==='item-wool-sweaters');
+ assert.ok(sample&&sweater);
+ const fixtureNodes=[
+  ['fixture-root',null,'location','Fixture home'],
+  ['fixture-source','fixture-root','location','Source room'],
+  ['fixture-target','fixture-root','location','Target room'],
+  ['fixture-box','fixture-source','container','Fixture box'],
+  ['fixture-inner','fixture-box','container','Nested pouch'],
+ ];
+ await page.evaluate(async ({fixtureId,space,node,sample,sweater,fixtureNodes})=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  try{await new Promise((resolve,reject)=>{
+   const tx=db.transaction(['spaces','nodes','belongings'],'readwrite');
+   tx.objectStore('spaces').add({...space,id:fixtureId,name:'Container smoke fixture',nameAr:'Container smoke fixture',isPersonal:true,invitations:[],version:1});
+   for(const [id,parentId,kind,name] of fixtureNodes)tx.objectStore('nodes').add({...node,id,spaceId:fixtureId,parentId,kind,name,nameAr:name,version:1});
+   const items=[
+    {...sample,id:'fixture-box-item',spaceId:fixtureId,name:'Fixture box',nameAr:'Fixture box',containerNodeId:'fixture-box',photos:[],allocations:[{id:'fixture-box-allocation',nodeId:'fixture-source',state:'stored',quantity:1}],version:1},
+    {...sample,id:'fixture-inner-item',spaceId:fixtureId,name:'Nested pouch',nameAr:'Nested pouch',containerNodeId:'fixture-inner',photos:[],allocations:[{id:'fixture-inner-allocation',nodeId:'fixture-box',state:'stored',quantity:1}],version:1},
+    {...sweater,id:'fixture-content',spaceId:fixtureId,name:'Fixture sweaters',nameAr:'Fixture sweaters',photos:[],allocations:[{id:'fixture-content-allocation',nodeId:'fixture-inner',state:'stored',quantity:5}],version:1},
+   ];
+   for(const item of items)tx.objectStore('belongings').add(item);
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+  });}finally{db.close();}
+ },{fixtureId,space:original.spaces[0],node:original.nodes[0],sample,sweater,fixtureNodes});
+ await page.reload();
+ await page.locator('#desktop-space-select').selectOption(fixtureId);
+ await page.goto(base+'/locations');
+ const fixturePanels=page.getByRole('region',{name:'Inventory panels'});
+ await fixturePanels.getByLabel('Choose location').selectOption('fixture-source');await fixturePanels.getByRole('button',{name:'Open',exact:true}).click();
+ await button('Docked panels').click();
+ const fixtureSource=fixturePanels.getByRole('article',{name:/Source room$/});
+ await fixtureSource.getByRole('button',{name:'Open contents',exact:true}).click();
+ const boxPanel=fixturePanels.getByRole('article',{name:/Fixture box$/});
+ await boxPanel.getByRole('button',{name:'Open contents',exact:true}).click();
+ const innerPanel=fixturePanels.getByRole('article',{name:/Nested pouch$/});
+ await innerPanel.getByText('Fixture sweaters',{exact:true}).waitFor();
+ await fixturePanels.getByLabel('Choose location').selectOption('fixture-target');await fixturePanels.getByRole('button',{name:'Open',exact:true}).click();
+ const beforeContainer=await readWorkspace(fixtureId);
+ await fixtureSource.getByRole('button',{name:'Drag or choose destination: Fixture box'}).click();
+ const dest=fixturePanels.getByLabel('Destination',{exact:true});
+ assert.equal(await dest.locator('option[value="fixture-box"]').count(),0);
+ assert.equal(await dest.locator('option[value="fixture-inner"]').count(),0);
+ await dest.selectOption('fixture-target');
+ assert.equal(await fixturePanels.getByLabel('Quantity to move').count(),0);
+ assert.deepEqual(await readWorkspace(fixtureId),beforeContainer,'chooser must not write before confirmation');
+ await fixturePanels.getByRole('button',{name:'Confirm move',exact:true}).click();
+ await fixturePanels.getByRole('article',{name:/Target room$/}).getByText('Fixture box',{exact:true}).waitFor();
+ await fixturePanels.getByRole('article',{name:/Target room.*Fixture box.*Nested pouch$/}).getByText('Fixture sweaters',{exact:true}).waitFor();
+ const afterContainer=await readWorkspace(fixtureId);
+ assert.equal(afterContainer.nodes.find(n=>n.id==='fixture-box').parentId,'fixture-target');
+ assert.equal(afterContainer.nodes.find(n=>n.id==='fixture-box').version,2);
+ assert.equal(afterContainer.belongings.find(b=>b.id==='fixture-box-item').allocations[0].nodeId,'fixture-target');
+ for(const id of ['fixture-inner-item','fixture-content'])assert.deepEqual(afterContainer.belongings.find(b=>b.id===id),beforeContainer.belongings.find(b=>b.id===id));
+ assert.deepEqual(afterContainer.nodes.find(n=>n.id==='fixture-inner'),beforeContainer.nodes.find(n=>n.id==='fixture-inner'));
+ assert.equal(afterContainer.movements.length,beforeContainer.movements.length+1);
+ assert.deepEqual(await readWorkspace(originalId),original);
+ console.log('PASS: whole-container panel move, cycle destinations hidden, nested breadcrumbs update with unchanged descendants');
  await page.locator('#desktop-space-select').selectOption(originalId);
  await page.goto(base+'/locations');
  await page.setViewportSize({width:390,height:844});

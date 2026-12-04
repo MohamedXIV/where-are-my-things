@@ -9,6 +9,7 @@ import type { InventoryReadModel } from '../../domain/inventoryReadModel';
 import { locationInventoryRows, canTransferPanelRow, preparePanelTransfer, type LocationInventoryItem, type PanelTransferDraft, type PanelTransferPolicy } from '../../domain/locationInventory';
 import { resolveWorldStorageTarget, worldTransferStillValid, type WorldStorageTarget } from '../../domain/spatialTransfer';
 import type { SearchNode } from '../../domain/search';
+import {containerIdentity,containerDestinationAllowed} from '../../domain/containerTransfer';
 import { formatBreadcrumb } from '../../domain/containment';
 import { useAppStore } from '../../store/useAppStore';
 import { Button } from '../ui/button';
@@ -133,7 +134,8 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
   while(allowed.has(worldId))worldId+=':';
   const worldTargets=worldDrop?.targets??[];
   const destinationIds=[...new Set([...visible,...worldTargets.map(t=>t.nodeId)])];
-  const targets = draft ? destinationIds.filter(id => id !== draft.sourceNodeId && !transfer?.policy.blockedNodeIds.has(id)) : [];
+  const canTarget=(source:PanelTransferDraft,id:string)=>!!transfer&&id!==source.sourceNodeId&&!transfer.policy.blockedNodeIds.has(id)&&(!source.container||containerDestinationAllowed(model,source.container,source.sourceNodeId,id,transfer.policy));
+  const targets = draft ? destinationIds.filter(id=>canTarget(draft,id)) : [];
   const collision:CollisionDetection=args=>{
    const hits=topmostPanel(args);
    const panelHits=hits.filter(hit=>hit.id!==worldId);
@@ -147,11 +149,12 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
    const marker=element.closest('[data-spatial-drop-zone]');
    const zoneId=marker?.getAttribute('data-spatial-drop-zone')??(element instanceof HTMLCanvasElement?worldDrop.pickCanvas?.(element,x,y):null);
    const source=args.active.data.current?.draft as PanelTransferDraft|undefined;
-   if(!zoneId||!source||!resolveWorldStorageTarget(worldTargets,zoneId,source.sourceNodeId,transfer.policy))return [];
+   const target=zoneId&&source?resolveWorldStorageTarget(worldTargets,zoneId,source.sourceNodeId,transfer.policy):null;
+   if(!target||!source||!canTarget(source,target.nodeId))return [];
    return [{id:worldId,data:{droppableContainer:surface,value:0,zoneId}}];
   };
   const currentRow = draft ? locationInventoryRows(model, draft.sourceNodeId).find(r => r.item.id === draft.itemId && r.allocation.id === draft.allocationId) : undefined;
-  const draftValid = !!draft && !!currentRow && !!transfer && draft.scope === model.scope && visible.includes(draft.sourceNodeId) && currentRow.item.version === draft.version && canTransferPanelRow(currentRow.item, draft.sourceNodeId, transfer.policy) && targets.includes(draft.destinationNodeId) && worldTransferStillValid(draft,worldTargets,transfer.policy) && Number.isInteger(draft.quantity) && draft.quantity >= 1 && draft.quantity <= currentRow.allocation.quantity;
+  const draftValid = !!draft && !!currentRow && !!transfer && draft.scope === model.scope && visible.includes(draft.sourceNodeId) && currentRow.item.version === draft.version && (draft.container?containerIdentity(model,currentRow.item,draft.sourceNodeId,transfer.policy)?.nodeId===draft.container.nodeId:canTransferPanelRow(currentRow.item, draft.sourceNodeId, transfer.policy)) && targets.includes(draft.destinationNodeId) && worldTransferStillValid(draft,worldTargets,transfer.policy) && Number.isInteger(draft.quantity) && draft.quantity >= 1 && draft.quantity <= currentRow.allocation.quantity;
   const chooseTransfer = (next: PanelTransferDraft) => { if (!transferDisabled) { setDraft(next); setError(false); } };
   function handleDragStart(event: DragStartEvent) {
     const source = event.active.data.current?.draft as PanelTransferDraft | undefined;
@@ -165,11 +168,11 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
     if(event.over.id===worldId){
       const zoneId=event.collisions?.find(hit=>hit.id===worldId)?.data?.zoneId;
       const target=typeof zoneId==='string'?resolveWorldStorageTarget(worldTargets,zoneId,source.sourceNodeId,transfer.policy):null;
-      if(target)chooseTransfer({...source,destinationNodeId:target.nodeId,destinationZoneId:target.zoneId});
+      if(target&&canTarget(source,target.nodeId))chooseTransfer({...source,destinationNodeId:target.nodeId,destinationZoneId:target.zoneId});
       return;
     }
     if(source.sourceNodeId===event.over.id||!visible.includes(event.over.id))return;
-    if (!transfer || transfer.policy.blockedNodeIds.has(event.over.id)) return;
+    if (!canTarget(source,event.over.id)) return;
     chooseTransfer({ ...source, destinationNodeId: event.over.id });
   }
   async function submitTransfer(event: React.FormEvent) {
@@ -214,7 +217,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
         <option value="">{m.target}</option>
         {targets.map(id => <option key={id} value={id}>{breadcrumb(id)}</option>)}
       </Select>
-      <Input aria-label={m.quantity} type="number" min={1} max={currentRow?.allocation.quantity ?? 1} step={1} required value={draft.quantity} disabled={saving} onChange={e => setDraft({...draft, quantity: Number(e.target.value)})}/>
+      {draft.container?<p className="text-xs text-ink-muted">{language==='ar'?'تُنقل الحاوية كاملة بكل محتوياتها.':'Move the entire container with its contents.'}</p>:<Input aria-label={m.quantity} type="number" min={1} max={currentRow?.allocation.quantity ?? 1} step={1} required value={draft.quantity} disabled={saving} onChange={e => setDraft({...draft, quantity: Number(e.target.value)})}/>}
       {(error || !currentRow || currentRow.item.version !== draft.version || (!!transfer&&!worldTransferStillValid(draft,worldTargets,transfer.policy))) && <p role="alert" className="text-sm text-red-600">{m.unavailable}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={transferDisabled || !draftValid}>{m.confirm}</Button>
@@ -241,7 +244,10 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
           {!rows.length ? <p className="text-sm text-ink-muted">{t.empty}</p> : <div className={layouts[view]}>
             {rows.map(({item, allocation}) => {
               const source: PanelTransferDraft = { scope: model.scope, itemId: item.id, version: item.version, allocationId: allocation.id, sourceNodeId: id, destinationNodeId: '', quantity: allocation.quantity };
-              const movable = !!transfer && canTransferPanelRow(item, id, transfer.policy) && destinationIds.some(other => other !== id && !transfer.policy.blockedNodeIds.has(other));
+              const identity=transfer?containerIdentity(model,item,id,transfer.policy):null;
+              if(identity)source.container=identity;
+              const movable=!!transfer&&(identity!==null||canTransferPanelRow(item,id,transfer.policy))&&destinationIds.some(other=>canTarget(source,other));
+              const contents=(item as T & {containerNodeId?:string}).containerNodeId;
               return <div key={JSON.stringify([item.id, allocation.id])} className={"rounded-lg border bg-surface p-2 min-w-0 "+(reveal?.nodeId===id&&reveal.itemId===item.id?"border-accent ring-2 ring-accent":"border-border-hairline")}>
               <Link to={'/items/' + item.id} className={view === 'list' ? 'flex items-center gap-2' : 'block'}>
               <div className={view === 'list' ? 'w-14 h-14 shrink-0' : 'aspect-square w-full'}>{renderPhoto(item, nameOf(item))}</div>
@@ -250,6 +256,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
                 <p className="tabular-nums text-ink-muted">×{allocation.quantity}</p>
               </div>
               </Link>
+              {item.isContainer&&contents&&allowed.has(contents)&&<Button type="button" size="sm" variant="outline" onClick={()=>openLocation(contents)}>{language==='ar'?'فتح المحتويات':'Open contents'}</Button>}
               {movable && <MoveHandle draft={source} disabled={transferDisabled} label={m.move} accessibleName={m.drag + ': ' + nameOf(item)} onChoose={() => chooseTransfer(source)}/>}
               </div>;
             })}
