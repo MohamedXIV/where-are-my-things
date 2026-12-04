@@ -176,6 +176,7 @@ try{
  const input=page.locator('input[type="file"][accept=".zip,application/zip"]');
  await input.setInputFiles(backupPath);
  await page.getByText('Restored into a new workspace. Existing data was not changed.',{exact:true}).waitFor();
+ await page.waitForFunction(()=>{const el=document.querySelector('#desktop-space-select');return !!el?.value&&el.value!=='space-family-cairo'&&el.selectedOptions[0]?.textContent.includes('(restored)');});
  const restoredId=await page.locator('#desktop-space-select').inputValue();
  assert.ok(restoredId&&restoredId!==originalId);
  const restored=await readWorkspace(restoredId);
@@ -209,7 +210,7 @@ try{
  assert.equal(matchingBytes,true,'restored image must decode and match original binary bytes');
  const spaceCount=await page.locator('#desktop-space-select option').count();
  await input.setInputFiles({name:'invalid.zip',mimeType:'application/zip',buffer:Buffer.from('invalid archive')});
- await page.waitForFunction(()=>{const statuses=[...document.querySelectorAll('[role="status"]')];return statuses.some(s=>s.textContent.trim()&&!s.textContent.includes('Restored into a new workspace.'));});
+ await page.getByText('Could not restore the backup. Existing data was not changed.',{exact:true}).waitFor();
  assert.equal(await page.locator('#desktop-space-select option').count(),spaceCount);
  assert.equal(await page.locator('#desktop-space-select').inputValue(),restoredId);
  assert.deepEqual(await readWorkspace(restoredId),restored);
