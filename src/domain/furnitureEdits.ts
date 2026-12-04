@@ -20,7 +20,8 @@ export function updateTemplateFurniture(doc:SpatialDocument,expectedRevision:num
  const previous=doc.furniture.find(f=>f.id===item.id);
  if(!previous)throw new Error('Furniture unavailable');
  if(previous.templateId!==item.templateId)throw new Error('Changing furniture template requires explicit replacement');
- const updated={...item,customization:previous.customization};
+ const updated={...item};
+ if(previous.customization)updated.customization=previous.customization;else delete updated.customization;
  const zones=rescaleFurnitureZones(doc.zones,updated);
  return parseSpatialDocument({...doc,revision:doc.revision+1,furniture:doc.furniture.map(f=>f.id===item.id?updated:f),zones},doc.spaceId);
 }
@@ -42,7 +43,7 @@ export function customizeFurniture(doc:SpatialDocument,expectedRevision:number,i
  const zones=rescaleFurnitureZones(doc.zones.filter(z=>!removed(z)),item);
  const existing=new Set(zones.filter(attached).map(z=>z.templateSlot));
  for(const slot of nextTemplate?.slots??[]){
-  if(existing.has(slot.key))continue;
+  if(existing.has(slot.key)||oldKeys.has(slot.key))continue;
   zones.push({id:newId(),name:slot.name,nameAr:slot.nameAr,kind:slot.kind,anchor:{kind:'furniture',furnitureId:id},templateSlot:slot.key,position:scaleFurniturePoint(slot.position,item.dimensions),locationId:null});
  }
  return parseSpatialDocument({...doc,revision:expectedRevision+1,furniture:doc.furniture.map(f=>f.id===id?item:f),zones},doc.spaceId);
