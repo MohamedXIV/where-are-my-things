@@ -1,0 +1,5 @@
+# Ready photo revocation UI candidate
+
+Server-derived `canRevoke` capability (no uploader identity exposed), additive optional client field, explicit online confirmation, serialized with workspace replay via Web Locks. Refuses pending workspace commands. After a confirmed revocation removes preview and reloads snapshot/list. Feature gated by VITE_CLOUD_PHOTO_REVOCATION_ALPHA. Real browser fixture uploads JPEG pair, checks viewer read-only, cancellation and confirmed removal. No claim of physical erasure at UI. Pending upload cancellation, interrupted response recovery, cross-device loaded image invalidation and cleanup scheduling remain open. No hosted activation.
+
+CI #47419729173: SQL and Android passed, Chromium timed out at exact View photo 1 accessible name (thumbnail alt text participates in name). Explicit aria-label and explicit shared-space selection after full navigation; do not report empty list on error. Canonical migration CLI filename 20261204203333_photo_revocation_ui_candidate.sql. Re-run pending.

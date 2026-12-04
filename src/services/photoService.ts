@@ -5,7 +5,7 @@ export const MAX_THUMB_BYTES=64*1024;
 const BUCKET='space-photos';
 const reservation=z.object({path:z.string(),ready:z.boolean(),thumbPath:z.string().optional()});
 const status=z.object({status:z.enum(['missing','ready'])});
-const photo=z.object({id:z.string(),path:z.string(),byteSize:z.number().int().positive().max(MAX_PHOTO_BYTES),thumbPath:z.string().nullish(),thumbByteSize:z.number().int().positive().max(MAX_THUMB_BYTES).nullish()});
+const photo=z.object({id:z.string(),path:z.string(),byteSize:z.number().int().positive().max(MAX_PHOTO_BYTES),thumbPath:z.string().nullish(),thumbByteSize:z.number().int().positive().max(MAX_THUMB_BYTES).nullish(),canRevoke:z.boolean().optional()});
 export type CloudPhoto=z.infer<typeof photo>;
 export interface PendingPhoto {spaceId:string;itemId:string;photoId:string;blob:Blob;thumb?:Blob;createdAt:string}
 async function rpc(name:string,args:Record<string,unknown>):Promise<unknown>{
@@ -42,4 +42,10 @@ export async function syncPhoto(actorId:string,p:PendingPhoto){
  // Only a verified ready receipt allows removing the local outbox.
  if(await finalize()==='ready')return;
  throw error??thumbError??new Error('Photo not finalized');
+}
+
+/** Access revocation is an online operation, not a physical deletion receipt. */
+export async function revokeReadyPhoto(actorId:string,spaceId:string,itemId:string,photoId:string){
+ const result=z.object({status:z.enum(['revoked','conflict'])}).parse(await rpc('photo_revoke',{p_actor_id:actorId,p_space_id:spaceId,p_item_id:itemId,p_photo_id:photoId,p_mode:'delete'}));
+ if(result.status!=='revoked')throw Error('Photo changed; refresh first');
 }
