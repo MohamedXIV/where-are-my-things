@@ -66,8 +66,8 @@ export function PhotoAlpha({actorId,spaceId,canWrite,items,confirmedIds,pendingC
   {selected&&<>
    {canWrite&&<><Input ref={input} aria-label={t.choose} type="file" accept="image/*" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void pick(f);}}/><p className="text-xs text-ink-muted">{t.add} · JPEG ≤ 512 KiB</p></>}
    <Button variant="ghost" disabled={busy||!confirmed} onClick={()=>void run(async g=>{closePhoto();const rows=await listPhotos(actorId,spaceId,selected);if(generation.current===g)setPhotos(rows);})}>{t.refresh}</Button>
-   {!photos.length&&!busy&&!pendingCount&&<p className="text-sm text-ink-muted">{t.empty}</p>}
-   <div className="flex flex-wrap gap-2">{photos.map((p,i)=><div key={p.id} className="space-y-1"><button type="button" className="w-24 text-xs space-y-1" disabled={busy} onClick={()=>void run(async g=>{
+   {!photos.length&&!busy&&!pendingCount&&!error&&<p className="text-sm text-ink-muted">{t.empty}</p>}
+   <div className="flex flex-wrap gap-2">{photos.map((p,i)=><div key={p.id} className="space-y-1"><button type="button" aria-label={`${t.view} ${i+1}`} className="w-24 text-xs space-y-1" disabled={busy} onClick={()=>void run(async g=>{
     closePhoto();const blob=await downloadPhoto(p.path);if(generation.current!==g)return;
     const next=URL.createObjectURL(blob);activeUrl.current=next;setUrl(next);
    })}><CloudPhotoSurface path={p.thumbPath??undefined} alt={t.view} className="aspect-square rounded-lg"/><span>{t.view} {i+1}</span></button>{revoke&&canWrite&&p.canRevoke===true&&<Button variant="outline" size="sm" disabled={busy||pendingCount>0||!navigator.onLine} onClick={()=>{closePhoto();setRemoving(p.id);}}>{removeCopy.remove}</Button>}</div>)}</div>

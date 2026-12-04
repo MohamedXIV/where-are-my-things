@@ -74,11 +74,6 @@ jobs:
           supabase start --help
           supabase status --help
           supabase init
-          supabase migration new --help
-          supabase migration new photo_revocation_ui_candidate
-          candidate=$(find supabase/migrations -name '*_photo_revocation_ui_candidate.sql' -print -quit)
-          test -n "$candidate"
-          cp supabase/candidates/photo_revocation_ui.sql "$candidate"
           supabase start -x studio,imgproxy,realtime,postgres-meta,edge-runtime,logflare,vector,supavisor
       - name: Inspect disposable database advisors and migration history
         run: |

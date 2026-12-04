@@ -549,15 +549,15 @@ try{
  }
  assert.equal((await rpc(owner,'photo_finalize',{...args(owner,space),p_photo_id:photoId})).status,'ready');
  const photoList=u=>rpc(u,'photo_list',{...args(u,space),p_item_id:item});
- await v.goto(base.origin+'/items/'+item);await v.getByRole('button',{name:'View photo 1',exact:true}).waitFor();
+ await v.goto(base.origin+'/items/'+item);await v.locator('#desktop-space-select').selectOption(space);await v.getByRole('button',{name:'View photo 1',exact:true}).waitFor();
  assert.equal(await button(v,'Remove photo').count(),0);
- await restarted.goto(base.origin+'/items/'+item);await button(restarted,'Remove photo').waitFor();
+ await restarted.goto(base.origin+'/items/'+item);await restarted.locator('#desktop-space-select').selectOption(space);await button(restarted,'Remove photo').waitFor();
  await button(restarted,'Remove photo').click();await button(restarted,'Cancel removal').click();
  assert.equal((await photoList(owner)).length,1,'cancel confirmation does not revoke');
  await button(restarted,'Remove photo').click();await button(restarted,'Confirm photo removal').click();
  await restarted.getByText('No photos',{exact:true}).waitFor();assert.equal((await photoList(owner)).length,0);
  await button(v,'Refresh photos').click();await v.getByText('No photos',{exact:true}).waitFor();
- await restarted.goto(base.origin+'/locations');await ready(restarted);
+ await restarted.goto(base.origin+'/locations');await restarted.locator('#desktop-space-select').selectOption(space);await ready(restarted);
  console.log('PASS: ready photo removal confirmation, viewer denial, server receipt and refreshed list');
  await restarted.setViewportSize({width:390,height:844});
  await restarted.getByRole('button',{name:'التبديل إلى العربية'}).filter({visible:true}).click();
