@@ -1,3 +1,4 @@
+import {planLocalPacking} from '../domain/localPacking';
 import Dexie, { type Table } from 'dexie';
 import type { SpatialDocument } from '../domain/spatialDocument';
 import {demoAssets} from './demoAssets';
@@ -1156,20 +1157,22 @@ export async function addPackingEntry(
   tripId: string,
   entryInput: Omit<PackingEntry, 'id' | 'state'>,
 ): Promise<void> {
-  const trip = await db.trips.get(tripId);
-  if (!trip) return;
-  const entry: PackingEntry = {
-    ...entryInput,
-    id: generateUuid(),
-    state: 'planned',
-  };
-  const updated: Trip = {
-    ...trip,
-    entries: [...trip.entries, entry],
-    version: trip.version + 1,
-    updatedAt: new Date().toISOString(),
-  };
-  await db.trips.put(updated);
+  await db.transaction('rw',[db.trips],async()=>{
+    const trip = await db.trips.get(tripId);
+    if (!trip) return;
+    const entry: PackingEntry = {
+      ...entryInput,
+      id: generateUuid(),
+      state: 'planned',
+    };
+    const updated: Trip = {
+      ...trip,
+      entries: [...trip.entries, entry],
+      version: trip.version + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    await db.trips.put(updated);
+  });
 }
 
 /**
@@ -1184,97 +1187,36 @@ export async function updatePackingEntryState(input: {
   returnToNodeId?: string | null;
   movedByName: string;
 }): Promise<void> {
-  const trip = await db.trips.get(input.tripId);
-  if (!trip) throw new Error('Trip not found');
-
-  const entry = trip.entries.find((e) => e.id === input.entryId);
-  if (!entry) throw new Error('Packing entry not found');
-
-  const targetBag = input.tripBagId ? trip.bags.find((b) => b.id === input.tripBagId) : undefined;
-  const currentBag = entry.tripBagId ? trip.bags.find((b) => b.id === entry.tripBagId) : undefined;
-
-  let savedPreviousNodeId = entry.previousNodeId ?? null;
-
-  // Atomic inventory sync for registered belongings
-  if (entry.belongingId) {
-    const belonging = await db.belongings.get(entry.belongingId);
-    if (belonging && !belonging.deletedAt) {
-      if (input.nextState === 'packed' && targetBag) {
-        const sourceAlloc =
-          (currentBag
-            ? belonging.allocations.find((a) => a.nodeId === currentBag.containerNodeId)
-            : undefined) ??
-          belonging.allocations.find((a) => a.quantity >= entry.quantity) ??
-          belonging.allocations[0];
-
-        if (sourceAlloc && sourceAlloc.nodeId !== targetBag.containerNodeId) {
-          if (!savedPreviousNodeId && sourceAlloc.state === 'stored') {
-            savedPreviousNodeId = sourceAlloc.nodeId;
-          }
-          const qtyToMove = Math.min(entry.quantity, sourceAlloc.quantity);
-          await moveBelonging({
-            belongingId: belonging.id,
-            fromNodeId: sourceAlloc.nodeId,
-            fromState: sourceAlloc.state,
-            fromLentTo: sourceAlloc.lentTo,
-            toNodeId: targetBag.containerNodeId,
-            toState: 'stored',
-            quantity: qtyToMove,
-            movedByName: input.movedByName,
-            note: `Packed for ${trip.name} (${targetBag.label})`,
-          });
-        }
-      } else if (input.nextState === 'unpacked' && currentBag) {
-        const bagAlloc = belonging.allocations.find(
-          (a) => a.nodeId === currentBag.containerNodeId && a.state === 'stored',
-        );
-        const destNodeId = input.returnToNodeId ?? savedPreviousNodeId;
-        if (bagAlloc && destNodeId && destNodeId !== currentBag.containerNodeId) {
-          await moveBelonging({
-            belongingId: belonging.id,
-            fromNodeId: currentBag.containerNodeId,
-            fromState: 'stored',
-            toNodeId: destNodeId,
-            toState: 'stored',
-            quantity: Math.min(entry.quantity, bagAlloc.quantity),
-            movedByName: input.movedByName,
-            note: `Unpacked from ${trip.name}`,
-          });
-        }
-      }
+  await db.transaction('rw',[db.trips,db.nodes,db.belongings,db.movements,db.syncOutbox],async()=>{
+    const trip=await db.trips.get(input.tripId);
+    if(!trip||trip.deletedAt)throw Error('Trip unavailable');
+    const entry=trip.entries.find(e=>e.id===input.entryId);
+    if(!entry)throw Error('Packing entry unavailable');
+    const item=entry.belongingId?await db.belongings.get(entry.belongingId):undefined;
+    const plan=planLocalPacking(await db.trips.where('spaceId').equals(trip.spaceId).toArray(),await db.nodes.where('spaceId').equals(trip.spaceId).toArray(),item,input);
+    if(!plan.changed)return;
+    if(plan.movement&&item){
+      await moveBelonging({belongingId:item.id,expectedSpaceId:trip.spaceId,expectedVersion:item.version,fromNodeId:plan.movement.fromNodeId,fromState:'stored',toNodeId:plan.movement.toNodeId,toState:'stored',quantity:plan.movement.quantity,movedByName:input.movedByName,note:input.nextState==='packed'?'Packed for '+trip.name:'Unpacked from '+trip.name});
     }
-  }
-
-  const nextEntries = trip.entries.map((e) =>
-    e.id === entry.id
-      ? {
-          ...e,
-          state: input.nextState,
-          tripBagId: input.nextState === 'packed' ? (input.tripBagId ?? e.tripBagId ?? null) : null,
-          previousNodeId: savedPreviousNodeId,
-        }
-      : e,
-  );
-
-  await db.trips.put({
-    ...trip,
-    entries: nextEntries,
-    version: trip.version + 1,
-    updatedAt: new Date().toISOString(),
+    const updated:Trip={...trip,entries:trip.entries.map(e=>e.id===entry.id?{...e,state:input.nextState,tripBagId:plan.tripBagId,previousNodeId:plan.previousNodeId}:e),version:trip.version+1,updatedAt:new Date().toISOString()};
+    await db.trips.put(updated);
+    await enqueueSync({operationId:generateUuid(),spaceId:trip.spaceId,entityType:'trip',entityId:trip.id,action:'upsert',baseVersion:trip.version,payload:updated as unknown as Record<string,unknown>});
   });
 }
 
 export async function addBagToTrip(tripId: string, containerNodeId: string): Promise<void> {
-  const trip = await db.trips.get(tripId);
-  const node = await db.nodes.get(containerNodeId);
-  if (!trip || !node) return;
-  if (trip.bags.some((b) => b.containerNodeId === containerNodeId)) return;
-
-  await db.trips.put({
-    ...trip,
-    bags: [...trip.bags, { id: generateUuid(), containerNodeId, label: node.name }],
-    version: trip.version + 1,
-    updatedAt: new Date().toISOString(),
+  await db.transaction('rw',[db.trips,db.nodes],async()=>{
+    const trip = await db.trips.get(tripId);
+    const node = await db.nodes.get(containerNodeId);
+    if (!trip || !node) return;
+    if (trip.bags.some((b) => b.containerNodeId === containerNodeId)) return;
+  
+    await db.trips.put({
+      ...trip,
+      bags: [...trip.bags, { id: generateUuid(), containerNodeId, label: node.name }],
+      version: trip.version + 1,
+      updatedAt: new Date().toISOString(),
+    });
   });
 }
 
@@ -1298,25 +1240,27 @@ export async function saveTripAsTemplate(tripId: string, templateName: string): 
 }
 
 export async function applyTemplateToTrip(tripId: string, templateId: string): Promise<void> {
-  const trip = await db.trips.get(tripId);
-  const template = await db.packingTemplates.get(templateId);
-  if (!trip || !template) return;
-
-  const newEntries: PackingEntry[] = template.items.map((item) => ({
-    id: generateUuid(),
-    belongingId: item.belongingId,
-    customName: item.customName,
-    quantity: item.quantity,
-    needsPurchase: item.needsPurchase,
-    state: 'planned',
-    tripBagId: null,
-  }));
-
-  await db.trips.put({
-    ...trip,
-    entries: [...trip.entries, ...newEntries],
-    version: trip.version + 1,
-    updatedAt: new Date().toISOString(),
+  await db.transaction('rw',[db.trips,db.packingTemplates],async()=>{
+    const trip = await db.trips.get(tripId);
+    const template = await db.packingTemplates.get(templateId);
+    if (!trip || !template) return;
+  
+    const newEntries: PackingEntry[] = template.items.map((item) => ({
+      id: generateUuid(),
+      belongingId: item.belongingId,
+      customName: item.customName,
+      quantity: item.quantity,
+      needsPurchase: item.needsPurchase,
+      state: 'planned',
+      tripBagId: null,
+    }));
+  
+    await db.trips.put({
+      ...trip,
+      entries: [...trip.entries, ...newEntries],
+      version: trip.version + 1,
+      updatedAt: new Date().toISOString(),
+    });
   });
 }
 

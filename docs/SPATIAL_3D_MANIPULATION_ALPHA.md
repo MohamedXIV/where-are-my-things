@@ -6,4 +6,4 @@ Sizing/elevation remain in precise forms or the existing 2D editor. No direct 3D
 
 The existing offline/HTTP tests continue. PR #63 CI #47268047626 verified definitive rejection, restart, archive and subsequent edit. No server schema change, flag activation or deployment.
 
-Native mouse move-gizmo regression candidate: sample visible red/blue handle pixels from actual composited canvas, drag via browser pointer, assert preview does not persist, then save and verify position changes without inventory changes. Exact-head CI pending; rotation pointer, physical touch and GPU still not verified.
+Native mouse move-gizmo regression candidate: sample visible red/blue handle pixels from actual composited canvas, drag via browser pointer, assert preview does not persist, then save and verify position changes without inventory changes. Independent CI #47386351580 passed actual native pointer test; combined CI pending; rotation pointer, physical touch and GPU still not verified.

@@ -24,7 +24,7 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile
       - run: bun run lint
-      - run: bun run tsx --test src/domain/__tests__/domain.test.ts
+      - run: bun run tsx --test src/domain/__tests__/domain.test.ts src/domain/__tests__/localPacking.test.ts
       - run: bun run build
 
   browser-smoke:
