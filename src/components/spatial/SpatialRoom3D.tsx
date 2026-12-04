@@ -34,6 +34,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
  const [draft,setDraft]=useState<{id:string;revision:number;transform:FurnitureTransform}|null>(null);
  const draftRef=useRef(draft);draftRef.current=draft;
  const [dragging,setDragging]=useState(false);
+ useEffect(()=>{setDragging(false);},[doc.revision,focus,edit?.blocked,edit===undefined]);
  const [saving,setSaving]=useState(false);
  const saveLock=useRef(false);
  const [editError,setEditError]=useState(false);
@@ -112,13 +113,18 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
      }
      if(rot){rot.xGizmo.isEnabled=false;rot.zGizmo.isEnabled=false;}
      gizmos.attachToNode(preview.root);
+     canvas.dataset.gizmo=tool;
      let cancelled=false;
      const start=()=>{cancelled=false;setDragging(true);};
      const end=()=>{
+      if(!active)return;
       setDragging(false);
-      if(!active||cancelled||editLatest.current.blocked)return;
+      if(cancelled||editLatest.current.blocked)return;
       try{
-       const transform=preview.read(editLatest.current.snap);
+       const raw=preview.read(editLatest.current.snap);
+       const item=doc.furniture.find(f=>f.id===editId)!;
+       const previous=draftRef.current?.revision===doc.revision&&draftRef.current.id===editId?draftRef.current.transform:item;
+       const transform:FurnitureTransform=tool==='move'?{position:raw.position,dimensions:previous.dimensions,yawDegrees:previous.yawDegrees}:{position:previous.position,dimensions:previous.dimensions,yawDegrees:raw.yawDegrees};
        preview.apply(transform);
        const next={id:editId,revision:doc.revision,transform};draftRef.current=next;setDraft(next);setEditError(false);
       }catch{setEditError(true);setResetEpoch(v=>v+1);}
@@ -147,6 +153,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
   }catch{fail();}
   return ()=>{
    active=false;
+   delete canvas.dataset.gizmo;
    resetCamera.current=null;intersection?.disconnect();observer?.disconnect();window.removeEventListener('resize',resize);
    if(cancelGesture)canvas.removeEventListener('pointercancel',cancelGesture);
    gizmos?.dispose();engine?.stopRenderLoop();scene?.dispose();engine?.dispose();
