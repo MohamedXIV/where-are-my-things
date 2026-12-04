@@ -74,9 +74,6 @@ jobs:
           supabase start --help
           supabase status --help
           supabase init
-          # Disposable CI only: generate a migration using the installed CLI.
-          supabase migration new --help
-          supabase migration new spatial_wall_openings_candidate < supabase/proposals/spatial_wall_openings.sql
           supabase start -x studio,imgproxy,realtime,postgres-meta,edge-runtime,logflare,vector,supavisor
       - name: Verify authenticated HTTP and competing revisions
         run: |

@@ -1,4 +1,4 @@
--- Candidate only: generated into a disposable migration by CI. Do not apply to hosted projects.
+-- Validated in disposable Supabase CI #47347778058. Apply to hosted only after coordinated client compatibility review.
 create or replace function app_private.validate_spatial_document(p_space_id uuid, d jsonb)
 returns void language plpgsql set search_path='' as $$
 declare r jsonb; a jsonb; ids text[]; room_ids text[]; furniture_ids text[]; opening_room jsonb;
