@@ -149,7 +149,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
     const now=performance.now();
     if(renderPolicy.current&&now-lastFrame<1000/30)return;
     lastFrame=now;
-    try{scene?.render();if(canvas.dataset.renderState!=='ready')canvas.dataset.renderState='ready';}catch{fail();}
+    try{scene?.render();if(canvas.dataset.renderState!=='ready')canvas.dataset.renderState='ready';}catch(error){console.warn('Spatial 3D render failed',error);fail();}
    });
    resize();
   }catch{fail();}
