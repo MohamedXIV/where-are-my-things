@@ -397,6 +397,84 @@ try{
  assert.equal(afterRelocation.movements.length,beforeRelocation.movements.length+1);
  console.log('PASS: atomic local relocation changes physical container and model together; preserves descendant records and bindings');
 
+ // On the independent fixture, exercise the visible Babylon gizmo itself with native mouse input.
+ // The pixels are taken from the composited WebGL canvas (not a debug pick API).
+ await page.setViewportSize({width:1440,height:1800});
+ await button('Build mode').click();
+ await page.locator('section').filter({has:page.getByRole('heading',{name:'Spatial layout (local)',exact:true})}).getByLabel('Room',{exact:true}).selectOption('room-source');
+ await button('3D').click();
+ await page.getByLabel('3D furniture selection').selectOption('portable-box');
+ const gizmoCanvas=page.locator('canvas[data-render-state="ready"][data-gizmo="move"]');
+ await gizmoCanvas.waitFor();
+ await button('Top view').click();
+ await gizmoCanvas.scrollIntoViewIfNeeded();
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+ const shot=await gizmoCanvas.screenshot();
+ const points=await page.evaluate(async encoded=>{
+  const img=new Image();img.src='data:image/png;base64,'+encoded;await img.decode();
+  const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+  const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
+  const {width:w,height:h}=canvas,data=ctx.getImageData(0,0,w,h).data;
+  const points=[];
+  // Babylon's X and Z handles are saturated red and blue; the diorama palette is muted.
+  for(const axis of ['red','blue']){
+   const mask=new Uint8Array(w*h);
+   for(let i=0;i<mask.length;i++){
+    const r=data[i*4],g=data[i*4+1],b=data[i*4+2];
+    if(axis==='red'?r>130&&r>g+65&&r>b+65:b>130&&b>r+65&&b>g+65)mask[i]=1;
+   }
+   for(let i=0;i<mask.length;i++){
+    if(mask[i]!==1)continue;
+    const queue=[i];mask[i]=2;let sx=0,sy=0;
+    for(let j=0;j<queue.length;j++){
+     const v=queue[j],x=v%w,y=Math.floor(v/w);sx+=x;sy+=y;
+     for(const n of [x>0?v-1:-1,x+1<w?v+1:-1,y>0?v-w:-1,y+1<h?v+w:-1])if(n>=0&&mask[n]===1){mask[n]=2;queue.push(n);}
+    }
+    if(queue.length<3)continue;
+    const cx=sx/queue.length,cy=sy/queue.length;
+    let best=queue[0],d=Infinity;
+    for(const v of queue){const dist=(v%w-cx)**2+(Math.floor(v/w)-cy)**2;if(dist<d){best=v;d=dist;}}
+    points.push({x:(best%w+0.5)/w,y:(Math.floor(best/w)+0.5)/h,area:queue.length,axis});
+   }
+  }
+  return points.sort((a,b)=>b.area-a.area).slice(0,16);
+ },shot.toString('base64'));
+ assert.ok(points.length,'visible native move handles required');
+ const bounds=await gizmoCanvas.boundingBox();assert.ok(bounds);
+ const beforeNative=await readWorkspace(fixtureId);
+ let started=false;
+ for(const p of points){
+  const x=bounds.x+p.x*bounds.width,y=bounds.y+p.y*bounds.height;
+  const hit=await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.tagName,{x,y});
+  if(hit!=='CANVAS')continue;
+  await page.mouse.move(x,y);await page.mouse.down();
+  try{
+   await page.mouse.move(x+Math.min(55,bounds.width*.12),y+Math.min(35,bounds.height*.12),{steps:12});
+  }finally{await page.mouse.up();}
+  if(await button('Save 3D edit').count()){started=true;break;}
+  // A miss can orbit the camera; restore its original top-view projection.
+  await button('Reset camera').click();await button('Top view').click();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+ }
+ assert.equal(started,true,'native pointer drag must stage a transform');
+ assert.deepEqual(await readWorkspace(fixtureId),beforeNative,'native preview is not a persisted movement');
+ await button('Save 3D edit').click();
+ await page.waitForFunction(async()=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  try{return await new Promise((resolve,reject)=>{const r=db.transaction('spatialDocuments').objectStore('spatialDocuments').get('relocation-layout');r.onsuccess=()=>resolve(r.result?.revision===3);r.onerror=()=>reject(r.error);});}finally{db.close();}
+ });
+ const nativeSaved=await readWorkspace(fixtureId);
+ const beforeFurniture=beforeNative.spatialDocuments[0].furniture[0],afterFurniture=nativeSaved.spatialDocuments[0].furniture[0];
+ assert.notDeepEqual(afterFurniture.position,beforeFurniture.position,'native drag must change the saved position');
+ assert.equal(afterFurniture.yawDegrees,beforeFurniture.yawDegrees);
+ assert.deepEqual(afterFurniture.dimensions,beforeFurniture.dimensions);
+ assert.equal(afterFurniture.position.y,beforeFurniture.position.y);
+ assert.deepEqual(nativeSaved.spatialDocuments[0].zones,beforeNative.spatialDocuments[0].zones);
+ for(const key of ['nodes','belongings','movements','trips'])assert.deepEqual(nativeSaved[key],beforeNative[key],'visual-only edit must not change '+key);
+ console.log('PASS: native Babylon move gizmo pointer drag, unsaved preview and persisted transform without inventory writes');
+ await button('2D').click();
+
+
  await page.locator('#desktop-space-select').selectOption(originalId);
  await page.goto(base+'/locations');
  await page.setViewportSize({width:390,height:844});
