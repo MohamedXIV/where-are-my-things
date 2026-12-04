@@ -125,6 +125,7 @@ try{
  await page.locator('canvas[data-render-state="ready"]').waitFor();
  assert.equal(await button('Return to 2D').count(),0,'WebGL renderer fell back');
  assert.equal(await button('Reset camera').isEnabled(),true);
+ await button('Docked panels').click();
  await button('Orbit camera left').click();
  await button('Orbit camera right').click();
  await button('Top view').click();
