@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { BelongingCategory } from '../../domain/types';
 import { cn } from '../../lib/utils';
+import { resolveDemoAssetUrl } from '../../db/demoAssets';
 
 const CATEGORY_ICONS: Record<BelongingCategory, typeof Package> = {
   keys: KeyRound,
@@ -42,18 +43,19 @@ export function PhotoSurface({
   className,
   iconClassName,
 }: PhotoSurfaceProps) {
-  const [failed, setFailed] = useState(false);
+  const url=resolveDemoAssetUrl(src);
+  const [failedUrl, setFailedUrl] = useState<string>();
   const Icon = CATEGORY_ICONS[category] ?? Package;
 
-  if (src && !failed) {
+  if (url && failedUrl!==url) {
     return (
       <div className={cn('relative overflow-hidden bg-surface-subtle', className)}>
         <img
-          src={src}
+          src={url}
           alt={alt}
           referrerPolicy="no-referrer"
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={() => setFailedUrl(url)}
           className="h-full w-full object-cover"
         />
       </div>
