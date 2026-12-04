@@ -1,3 +1,5 @@
+import {ContainerRelocation} from '../spatial/ContainerRelocation';
+import {planContainerRelocation,type RelocationRequest} from '../../domain/spatialContainerRelocation';
 import { SpatialWorkspace } from '../spatial/SpatialWorkspace';
 import { useCloudSpatialDocument } from '../../hooks/useCloudSpatialDocument';
 import { parseSpatialSearchRequest, spatialSearchTargets } from '../../domain/spatialSearch';
@@ -52,6 +54,8 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  const blocked=pending.some(p=>p.conflict);
  const travelPending=pending.some(p=>p.kind==='travel');
  const containerPending=pending.some(isContainerCommand);
+ const [relocationRefresh,setRelocationRefresh]=useState(0);
+ const relocationEnabled=import.meta.env.VITE_CLOUD_RELOCATION_ALPHA==='true';
  const containersEnabled=import.meta.env.VITE_CLOUD_CONTAINERS_ALPHA==='true';
  const [containerName,setContainerName]=useState(''),[containerParent,setContainerParent]=useState(''),[containerType,setContainerType]=useState<'box'|'bag'>('box');
  const [busy,setBusy]=useState(false);
@@ -67,7 +71,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   try{
    await synchronizeCloudSpace(actorId,spaceId,canWrite,()=>active.current,
     current=>{if(active.current){setConfirmed(current);setStale(false);}},
-    rows=>{if(active.current)setPending(rows);});
+    rows=>{if(active.current)setPending(rows);},()=>{if(active.current)setRelocationRefresh(v=>v+1);});
   }catch(e){
    if(!active.current)return;
    if(isAccessDenied(e)){setConfirmed(null);setError('denied');}
@@ -167,7 +171,23 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  const spatialCanStage=!disabled&&pending.length===0&&!!confirmed;
  const spatial=useCloudSpatialDocument(actorId,spaceId,spatialEnabled,page==='locations'||page==='search',{canStage:spatialCanStage,canReplay:spatialCanStage&&!stale,allowed:new Set(confirmed?.nodes.map(n=>n.id)??[])});
  const containerPolicy={...panelPolicy,allowContainers:panelPolicy.allowContainers&&spatialEnabled&&spatial.loaded&&!spatial.pending&&!spatial.saving&&['ready','offline'].includes(spatial.status),fixedSpatialNodeIds:spatiallyFixedNodes(spatial.document)};
- const spatialWriteBlocked=spatial.saving||!!spatial.pending||!spatialCanStage||spatial.status==='loading';
+ const [relocationRefreshing,setRelocationRefreshing]=useState(false);
+ useEffect(()=>{
+  if(!relocationRefresh||page!=='locations')return;
+  let valid=true;setRelocationRefreshing(true);
+  void spatial.refresh().finally(()=>{if(valid)setRelocationRefreshing(false);});
+  return()=>{valid=false;};
+ },[relocationRefresh,page,spatial.refresh]);
+ const relocationAllowed=relocationEnabled&&containerPolicy.allowContainers&&!disabled&&!relocationRefreshing;
+ async function writeRelocation(request:RelocationRequest){
+  if(!active.current||!relocationAllowed||lock.current||!readModel||!spatial.document)throw Error('Relocation unavailable');
+  planContainerRelocation(readModel,spatial.document,request);
+  lock.current=true;setBusy(true);setError(null);
+  try{await cache.enqueue(actorId,inventoryCommand(spaceId,crypto.randomUUID(),{kind:'relocate-container',quantity:1,...request}));}
+  finally{lock.current=false;if(active.current)setBusy(false);}
+  if(active.current)void run(async()=>{setPending(await cache.list(actorId,spaceId));if(navigator.onLine)await synchronize();else setStale(true);});
+ }
+ const spatialWriteBlocked=spatial.saving||!!spatial.pending||!spatialCanStage||spatial.status==='loading'||relocationRefreshing;
  function exportSpatialDrafts(rows:unknown[]){
   const url=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:'application/json'}));
   const a=document.createElement('a');a.href=url;a.download='spatial-drafts.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -220,6 +240,8 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
      </div></div>}
     {spatial.archives.length>0&&<Button type="button" size="sm" variant="outline" onClick={()=>exportSpatialDrafts(spatial.archives)}>{spatialMessage.downloadArchive} ({spatial.archives.length})</Button>}
     <SpatialWorkspace key={readModel.scope} mode="cloud" model={readModel} document={spatial.document} ready={spatial.loaded} loadError={spatial.status==='error'||spatial.status==='denied'} canEdit={canWrite&&spatial.loaded&&spatial.status!=='denied'} writeBlocked={spatialWriteBlocked} save={spatial.save} searchRequest={searchRequest} searchRequestKey={route.key} transfer={{policy:containerPolicy,disabled:disabled||!snap.trips,write:writePanelMove}} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>
+     {relocationEnabled&&canWrite&&spatial.document&&spatial.status!=='denied'&&<ContainerRelocation key={readModel.scope} model={readModel} document={spatial.document} disabled={!relocationAllowed} write={writeRelocation}/>}
+     {relocationRefreshing&&<p role="status" className="text-xs text-ink-muted">{language==='ar'?'جارٍ تحديث المخطط بعد النقل.':'Refreshing layout after relocation.'}</p>}
    </div>:<LocationInventoryPanels key={readModel.scope} model={readModel} transfer={{policy:{...panelPolicy,allowContainers:false},disabled:disabled||!snap.trips,write:writePanelMove}} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>)} 
    {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
    {page==='trips'&&<TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />}

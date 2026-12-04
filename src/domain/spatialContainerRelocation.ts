@@ -1,11 +1,13 @@
 import type {InventoryReadModel} from './inventoryReadModel';
-import type {Belonging,ContainmentNode} from './types';
+import type {SearchNode} from './search';
+import type {ContainerRow} from './containerTransfer';
 import {containerDestinationAllowed,containerIdentity} from './containerTransfer';
 import {furnitureFootprint} from './spatialGeometry';
 import {parseSpatialDocument,type SpatialDocument} from './spatialDocument';
 
 export type RelocationRequest={itemId:string;itemVersion:number;nodeId:string;nodeVersion:number;allocationId:string;sourceId:string;destinationZoneId:string;documentId:string;revision:number};
-type Model=InventoryReadModel<Belonging,ContainmentNode>;
+export type RelocationModel=InventoryReadModel<ContainerRow,SearchNode & {kind?:string;version?:number}>;
+type Model=RelocationModel;
 const policy={allowContainers:true,blockedItemIds:new Set<string>(),blockedNodeIds:new Set<string>()};
 const portableTemplates=new Set(['box-v1','suitcase-v1','backpack-v1']);
 function subtree(model:Model,id:string){
@@ -17,7 +19,7 @@ function subtree(model:Model,id:string){
  return result;
 }
 /** Only an unambiguous portable furniture representation may travel with the container. */
-function source(model:Model,doc:SpatialDocument,item:Belonging){
+function source(model:Model,doc:SpatialDocument,item:ContainerRow){
  const allocation=item.allocations[0];
  if(!allocation?.nodeId||model.spaceId!==doc.spaceId)return null;
  const identity=containerIdentity(model,item,allocation.nodeId,policy);

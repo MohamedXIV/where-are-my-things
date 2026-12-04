@@ -1402,3 +1402,12 @@ test('spatial container relocation validates exact versions, portable model and 
  assert.throws(()=>planContainerRelocation(model,{...doc,furniture:[{...doc.furniture[0],templateId:'wardrobe-v1'}]},request));
  assert.equal(relocationOptions(localInventoryReadModel('space-1',[{...item,version:2}],nodes),doc)[0].destinations[0].request.itemVersion,2);
 });
+
+test('cloud relocation is a server-confirmed queue barrier with exact document and allocation identity',()=>{
+ const base=projectInventory(emptyCloud,cloudPrefix);
+ const row=inventoryCommand('s','relocate-op',{kind:'relocate-container',quantity:1,itemId:'box',itemVersion:1,nodeId:'box-node',nodeVersion:1,allocationId:'exact-allocation',sourceId:'drawer',destinationZoneId:'floor',documentId:'layout',revision:4});
+ assert.deepEqual(projectInventory(base,[row,cloudNode('later')]),base);
+ assert.doesNotThrow(()=>assertEnqueueBatch([],[row]));
+ assert.throws(()=>assertEnqueueBatch([cloudItem],[row]),/empty workspace queue/);
+ assert.throws(()=>assertEnqueueBatch([row],[cloudItem]),/empty workspace queue/);
+});

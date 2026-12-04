@@ -5,7 +5,7 @@ import {pushTravel} from './travelService';
 import {syncPhoto} from './photoService';
 
 export async function synchronizeCloudSpace(actorId:string,spaceId:string,canWrite:boolean,active:()=>boolean,
- onSnapshot:(snapshot:InventorySnapshot)=>void,onQueue:(rows:CloudCommand[])=>void){
+ onSnapshot:(snapshot:InventorySnapshot)=>void,onQueue:(rows:CloudCommand[])=>void,onRelocationConfirmed?:()=>void){
  async function work(){
   if(!active())return;
   await cache.importLegacyPhoto(actorId,spaceId);
@@ -39,6 +39,7 @@ export async function synchronizeCloudSpace(actorId:string,spaceId:string,canWri
    if(!active())return;
    await cache.commitBatch(actorId,spaceId,updated,acknowledged);
    if(!active())return;
+   if(acknowledged.some(r=>r.kind==='inventory'&&r.payload.command.kind==='relocate-container'))onRelocationConfirmed?.();
    onSnapshot(updated);
   }
   if(active())onQueue(await cache.list(actorId,spaceId));

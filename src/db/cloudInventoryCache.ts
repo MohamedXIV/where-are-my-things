@@ -40,8 +40,9 @@ async function list(db:AccountInventoryDb,spaceId:string){
  return db.commands.where('spaceId').equals(spaceId).sortBy('sequence');
 }
 async function enqueueBatch(actorId:string,rows:CloudCommand[]){
- return withDb(actorId,db=>db.transaction('rw',db.commands,async()=>{
+ return withDb(actorId,db=>db.transaction('rw',db.commands,db.spatialDrafts,async()=>{
   const existing=await db.commands.toArray();assertEnqueueBatch(existing,rows);
+  if(rows.some(r=>r.kind==='inventory'&&r.payload.command.kind==='relocate-container')&&await db.spatialDrafts.get(rows[0].spaceId))throw Error('Pending layout draft must be resolved first');
   await db.commands.bulkAdd(rows);
  }));
 }
@@ -94,7 +95,8 @@ export const cloudSpatialDrafts={
   const row=await db.spatialDrafts.get(spaceId);
   return row?parsePendingSpatialEdit(row,actorId,spaceId):null;
  }),
- stage:(actorId:string,spaceId:string,input:PendingSpatialEdit)=>withDb(actorId,db=>db.transaction('rw',db.spatialDrafts,async()=>{
+ stage:(actorId:string,spaceId:string,input:PendingSpatialEdit)=>withDb(actorId,db=>db.transaction('rw',db.spatialDrafts,db.commands,async()=>{
+  if((await list(db,spaceId)).some(r=>r.kind==='inventory'&&r.payload.command.kind==='relocate-container'))throw Error('Pending relocation must be resolved first');
   const row=parsePendingSpatialEdit(input,actorId,spaceId);
   if(await db.spatialDrafts.get(spaceId))throw new Error('A pending spatial edit already exists');
   await db.spatialDrafts.add(row);
