@@ -1,0 +1,25 @@
+# Original-scope closure checklist — 2026-12-04
+
+Authority: APPROVED_PRODUCT_VISION.md, especially sections 7–18, and ROADMAP.md. This is a functional closure audit, not security or launch approval. Keep feature scope frozen. Encryption design is parked as separate draft PR #71 (CI #47336392446 passed); do not merge or implement that RFC as part of these tasks. Security remains a mandatory release gate in SECURITY_RELEASE_GATES.md. Gemini remains deferred.
+
+| Phase | Existing evidence | Remaining original scope |
+| --- | --- | --- |
+| 0 | Consolidation #38, approved roadmap; verified main | Maintain exact-head gates |
+| 1 | #46–48 panels/window host; #65 world drop; #66 narrow compare/chooser | Physical touch and quantity-split end-to-end; actual movable-container transfer respecting travel and containment |
+| 2 | #49–50 versioned shared document, #58 cloud API, #62–63 durable edits and recovery | Door/window records and wall openings in shared local/cloud schema; safe lifecycle and full cold-start/offline policy |
+| 3 | #51 procedural catalog (11 named types plus generic), generated stable slots | Adjustable subdivisions and appearance (colors/materials); preserve stable IDs and bound storage; optional animated compartments if justified |
+| 4 | #52 Babylon lazy renderer; #55 graphical editor; #64 move/yaw gizmos; #65 world target bridge | Native pointer gizmo drag, actual 3D canvas drop, dimensions through existing controls; direct scaling only if needed, not a substitute for reliable numeric editing |
+| 5 | #53 apartment, rooms, corridors, rectangular footprints and focus; #69 dynamic cutaway | Door/window editing, placement and visualization; complete wall/room editing within simple rectangular scope. Polygon support is a future-compatible extension, not a requirement to build CAD. |
+| 6 | #54 visual search, allocation-aware navigation, highlight and panel; #61 cloud parity for search | Compartment reveal when appropriate; real photo navigation checks |
+| 7 | #66 mobile panels, #67 PWA cache, #68 startup, #69 palette/cutaway/camera controls | Actual-device visual inspection, readability, touch, camera transitions and lightweight selection/compartment effects. Avoid expensive shaders or expanding scope. |
+| 8 | CI #47331818667: 19 spatial REST + 37 private binary Storage checks and Chromium suites; hosted SQL checks | Broader capture/nested containers/packing/lending/quantity flows; cloud parity incl. movable containers, deletion, reusable bags, travel-safe moves; photo cancel/delete/orphan cleanup and thumbnail backfill; real backup/restore; multi-tab/concurrent inventory and offline restart; PWA install/update; Android camera/gallery/permissions; hosted OAuth/Storage/multi-device/deploy; independent security review |
+
+## Ordered remaining work
+
+1. Complete local backup/restore browser regression with genuine bundled image bytes, spatial IDs/bindings, original-space preservation and malformed archive rejection (this PR, pending CI). Current ZIP remains plaintext and local-only; test with synthetic/demo data only.
+2. Finish the missing approved spatial capabilities: minimal doors/windows, safe subdivisions/appearance customization, compartment reveal. Keep versioned 2D/3D shared domain and cloud validation consistent; no speculative polygon/CAD expansion.
+3. Complete real movable-container inventory transfers and cloud parity, including explicit physical move semantics, quantity/concurrency and travel restrictions. Cover photo lifecycle and actual capture/packing journeys.
+4. Test full offline/reconnect and concurrent writers, real 3D picking/gizmo interaction, mobile/PWA installation and update, Android packaging and physical-device checks.
+5. Track hosted integration and public-release blockers separately. Google OAuth was deferred; do not configure it or create hosted fixtures without approval. Security and encryption decisions must be resolved before real household data/public beta.
+
+No item is marked complete solely because a component exists. Update this checklist with precise PR/CI and test evidence, distinguish automated vs physical/hosted verification, and preserve any scope changes explicitly. No paid purchases, production deployment, Gemini or encryption migrations.
