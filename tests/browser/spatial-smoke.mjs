@@ -217,7 +217,13 @@ try{
  assert.ok(!customized.zones.some(z=>z.id===extra.id));
  assert.equal(customized.zones.find(z=>z.id===zone.id).locationId,'node-bedside-d1');
  await button('Inventory mode').click();
- console.log('PASS: furniture palette and subdivisions, linked removal denied until explicit unbinding');
+ await page.locator('svg[aria-label="2D floor plan"] polygon[fill="#9cae95"]').first().waitFor();
+ await button('3D').click();
+ await page.locator('canvas[aria-label="3D workspace"]').scrollIntoViewIfNeeded();
+ await page.locator('canvas[data-render-state="ready"]').waitFor();
+ assert.equal(await button('Return to 2D').count(),0);
+ await button('2D').click();
+ console.log('PASS: furniture palette and subdivisions, linked removal denied until explicit unbinding, 2D and WebGL rendering');
  // Real UI ZIP export/import after editing the shared spatial document.
  const originalId='space-family-cairo',original=await readWorkspace(originalId);
  const originalItem=original.belongings.find(b=>b.id==='item-passport-pouch');
