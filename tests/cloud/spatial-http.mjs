@@ -263,7 +263,7 @@ const fixtureLayout={...oldLayout,revision:oldLayout.revision+1,rooms:[...oldLay
 const floorNode=randomUUID();
 ok(await rpc(owner,'inventory_create',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_entity_id:floorNode,p_kind:'node',p_name:'Relocation floor',p_node_id:null,p_quantity:1}),'Create floor node');
 fixtureLayout.zones.find(z=>z.id==='relocation-floor').locationId=floorNode;
-ok(await save(owner,space,oldLayout.revision,fixtureLayout),'Author portable model');
+const persistedFixture=ok(await save(owner,space,oldLayout.revision,fixtureLayout),'Author portable model');
 const relocationArgs={p_operation_id:randomUUID(),p_item_id:outer,p_expected_version:moved.version,p_container_node_id:outerNode,p_expected_node_version:movedNode.version,p_allocation_id:moved.allocations[0].id,p_from_node_id:movedNode.parentId,p_document_id:fixtureLayout.id,p_expected_revision:fixtureLayout.revision,p_destination_zone_id:'relocation-floor'};
 const preRelocation=ok(await snapshotOf(owner),'Relocation baseline');
 denied(await reloc(viewer,relocationArgs),'Viewer relocation');
@@ -274,7 +274,7 @@ for(const [label,patch] of [['Stale layout',{p_expected_revision:1}],['Foreign d
  checked(ok(await reloc(owner,{...relocationArgs,...patch}),label).status==='conflict',label+' rejected');
 }
 checked(JSON.stringify(ok(await snapshotOf(owner),'Rejected relocation snapshot'))===JSON.stringify(preRelocation),'Rejected relocation keeps inventory');
-checked(JSON.stringify(ok(await read(owner,space),'Rejected relocation layout'))===JSON.stringify(fixtureLayout),'Rejected relocation keeps layout');
+checked(JSON.stringify(ok(await read(owner,space),'Rejected relocation layout'))===JSON.stringify(persistedFixture),'Rejected relocation keeps layout');
 checked(ok(await moveContainer(owner,backArgs),'Ordinary bound move').status==='conflict','Ordinary movement cannot bypass relocation');
 checked(ok(await reloc(owner,relocationArgs),'Relocate box').status==='ok','Atomic relocation accepted');
 const newLayout=ok(await read(owner,space),'Relocated layout'),newSnapshot=ok(await snapshotOf(owner),'Relocated inventory');
@@ -282,13 +282,26 @@ const newBox=newSnapshot.items.find(v=>v.id===outer),newNode=newSnapshot.nodes.f
 checked(newLayout.revision===fixtureLayout.revision+1,'Layout revision increments once');
 checked(newLayout.furniture.find(f=>f.id===portable.id).roomId===secondRoom.id,'Model changes room');
 checked(JSON.stringify(newLayout.furniture.find(f=>f.id===portable.id).position)===JSON.stringify(newLayout.zones.find(z=>z.id==='relocation-floor').position),'Model moves to exact marker');
-checked(JSON.stringify(newLayout.zones)===JSON.stringify(fixtureLayout.zones),'Zone bindings unchanged');
+checked(JSON.stringify(newLayout.zones)===JSON.stringify(persistedFixture.zones),'Zone bindings unchanged');
 checked(newNode.parentId===floorNode&&newBox.allocations[0].nodeId===floorNode&&newBox.version===moved.version+1&&newNode.version===movedNode.version+1,'Physical location and versions updated together');
 for(const id of [inner,content])checked(JSON.stringify(newSnapshot.items.find(v=>v.id===id))===JSON.stringify(preRelocation.items.find(v=>v.id===id)),'Nested content unchanged');
 checked(ok(await reloc(owner,relocationArgs),'Replay relocation').status==='already_processed','Replay idempotent');
 denied(await reloc(owner,{...relocationArgs,p_destination_zone_id:'relocation-edge'}),'Receipt mismatch','22023');
 checked(JSON.stringify(ok(await read(owner,space),'Replay layout'))===JSON.stringify(newLayout),'Replay does not change layout');
+// Race the same source/document revision with independent operation IDs.
+const returnZone={id:'relocation-return',name:'Return floor',kind:'ground',anchor:{kind:'room',roomId:'room'},position:{x:2,y:0,z:2},locationId:movedNode.parentId};
+const withReturn={...newLayout,revision:newLayout.revision+1,zones:[...newLayout.zones,returnZone]};
+ok(await save(owner,space,newLayout.revision,withReturn),'Add return ground marker');
+ok(await rpc(owner,'set_family_member_role',{p_space_id:space,p_user_id:editor.id,p_role:'editor'}),'Restore editor for relocation race');
+const raceArgs={...relocationArgs,p_operation_id:randomUUID(),p_expected_version:newBox.version,p_expected_node_version:newNode.version,p_allocation_id:newBox.allocations[0].id,p_from_node_id:floorNode,p_expected_revision:withReturn.revision,p_destination_zone_id:returnZone.id};
+const raceOutcomes=await Promise.all([reloc(owner,raceArgs),reloc(editor,{...raceArgs,p_operation_id:randomUUID()})]);
+const raceStatuses=raceOutcomes.map((r,i)=>ok(r,'Relocation race '+i).status);
+checked(raceStatuses.filter(x=>x==='ok').length===1&&raceStatuses.filter(x=>x==='conflict').length===1,'Exactly one competing relocation wins');
+const racedLayout=ok(await read(owner,space),'After relocation race'),racedSnapshot=ok(await snapshotOf(owner),'After relocation race');
+const racedBox=racedSnapshot.items.find(i=>i.id===outer),racedNode=racedSnapshot.nodes.find(n=>n.id===outerNode);
+checked(racedLayout.revision===withReturn.revision+1&&racedLayout.furniture.find(f=>f.id===portable.id).roomId==='room','Race advances one layout revision');
+checked(racedNode.parentId===movedNode.parentId&&racedBox.allocations[0].nodeId===racedNode.parentId,'Race preserves matching physical location');
 console.log('PASS: '+(passed-beforeRelocationChecks)+' atomic cloud relocation HTTP checks');
 ok(await rpc(owner,'travel_command',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_command:{kind:'trip',tripId:randomUUID(),name:'Synthetic trip',destination:'Test city',departureDate:'2027-01-01',returnDate:null}}),'Create trip fixture');
-checked(ok(await moveContainer(owner,{...backArgs,p_expected_version:newBox.version,p_expected_node_version:newNode.version,p_allocation_id:newBox.allocations[0].id,p_from_node_id:floorNode}),'Trip protected').status==='conflict','Container movement blocked in trip workspace');
-console.log('PASS: '+(passed-beforeContainers)+' container HTTP checks, nested contents, replay, concurrency and protected subtree');
+checked(ok(await moveContainer(owner,{...backArgs,p_expected_version:racedBox.version,p_expected_node_version:racedNode.version,p_allocation_id:racedBox.allocations[0].id,p_from_node_id:racedNode.parentId,p_to_node_id:floorNode}),'Trip protected').status==='conflict','Container movement blocked in trip workspace');
+console.log('PASS: container and relocation HTTP checks, nested contents, replay, concurrency and protected subtree; total '+(passed-beforeContainers));
