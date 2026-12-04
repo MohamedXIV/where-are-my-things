@@ -8,6 +8,7 @@ import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
 import { SPATIAL_PALETTE as PALETTE, farCutawayWalls, type CutawaySide } from '../../domain/spatialPresentation';
+import { WALL_SIDES, wallLength, wallPoint, wallSegments } from '../../domain/spatialOpenings';
 import type { SpatialRoomProjection, SpatialViewProjection } from '../../domain/spatialRoomProjection';
 
 const STYLE={floorThickness:0.12,wallThickness:0.08,wallHeightRatio:0.42,maxWallHeight:1.25,markerDiameter:0.15,markerSegments:8,minimumRadius:1.5,maximumRadiusFactor:4,initialRadiusFactor:1.6} as const;
@@ -22,7 +23,7 @@ export function createBabylonSpatialScene(engine:AbstractEngine,projection:Spati
  const scene=new Scene(engine);
  try{
   scene.clearColor=Color4.FromHexString(PALETTE.background+'FF');
-  const {rooms,parts,zones,bounds,focus}=projection;
+  const {rooms,parts,zones,bounds,focus,openings}=projection;
   const center=new Vector3((bounds.minX+bounds.maxX)/2,(bounds.minY+bounds.maxY)/2,(bounds.minZ+bounds.maxZ)/2);
   const extent=Math.max(bounds.maxX-bounds.minX,bounds.maxY-bounds.minY,bounds.maxZ-bounds.minZ,STYLE.minimumRadius);
   const camera=new ArcRotateCamera('room-camera',-Math.PI/3,Math.PI/3,extent*STYLE.initialRadiusFactor,center,scene);
@@ -52,19 +53,31 @@ export function createBabylonSpatialScene(engine:AbstractEngine,projection:Spati
    // Apartment view uses floor outlines rather than duplicate internal walls.
    if(focus.kind==='room'){
     const wallHeight=Math.min(height*STYLE.wallHeightRatio,STYLE.maxWallHeight);
-    const walls={
-     minZ:box('back-wall:'+room.id,new Vector3(cx,wallHeight/2,z),{width,height:wallHeight,depth:STYLE.wallThickness},PALETTE.wallZ),
-     maxZ:box('front-wall:'+room.id,new Vector3(cx,wallHeight/2,z+depth),{width,height:wallHeight,depth:STYLE.wallThickness},PALETTE.wallZ),
-     minX:box('left-wall:'+room.id,new Vector3(x,wallHeight/2,cz),{width:STYLE.wallThickness,height:wallHeight,depth},PALETTE.wallX),
-     maxX:box('right-wall:'+room.id,new Vector3(x+width,wallHeight/2,cz),{width:STYLE.wallThickness,height:wallHeight,depth},PALETTE.wallX),
-    };
+    const names={minZ:'back-wall:',maxZ:'front-wall:',minX:'left-wall:',maxX:'right-wall:'} as const;
+    const walls=Object.fromEntries(WALL_SIDES.map(side=>{
+     const authored=openings.filter(o=>o.roomId===room.id&&o.wall===side);
+     const h=authored.length?height:wallHeight;
+     const segments=wallSegments(wallLength(room,side),h,authored);
+     const alongX=side.endsWith('Z');
+     const meshes=segments.map((s,i)=>{
+      const p=wallPoint(room,side,(s.start+s.end)/2);
+      const length=s.end-s.start;
+      return box(names[side]+room.id+(i?':'+i:''),new Vector3(p.x,(s.bottom+s.top)/2,p.z),{width:alongX?length:STYLE.wallThickness,height:s.top-s.bottom,depth:alongX?STYLE.wallThickness:length},alongX?PALETTE.wallZ:PALETTE.wallX);
+     });
+     // A thin window sill or doorway threshold visually identifies the opening.
+     for(const o of authored){
+      const p=wallPoint(room,side,o.offset+o.width/2);
+      meshes.push(box('opening:'+o.id,new Vector3(p.x,o.sill+0.015,p.z),{width:alongX?o.width:STYLE.wallThickness,height:0.03,depth:alongX?STYLE.wallThickness:o.width},o.kind==='window'?'#4089a3':'#926d4e'));
+     }
+     return [side,meshes] as const;
+    })) as Record<CutawaySide,ReturnType<typeof box>[]>;
     let previous='';
     const updateCutaway=()=>{
      const far=farCutawayWalls({x:cx,z:cz},camera.position);
      const signature=far.join(':');
      if(previous===signature)return;
      previous=signature;
-     for(const side of Object.keys(walls) as CutawaySide[])walls[side].setEnabled(far.includes(side));
+     for(const side of Object.keys(walls) as CutawaySide[])for(const mesh of walls[side])mesh.setEnabled(far.includes(side));
     };
     camera.getViewMatrix(true);
     updateCutaway();
