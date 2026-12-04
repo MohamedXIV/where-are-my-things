@@ -161,6 +161,24 @@ try{
  assert.equal(await page.locator('input[name="yaw"]').inputValue(),'30');
  await button('Cancel').click();
  await button('Inventory mode').click();
+ // Add a door and window through local build controls before exporting the layout.
+ await button('Build mode').click();
+ await button('Add opening').click();
+ await page.getByLabel('Opening name',{exact:true}).fill('Smoke door');
+ await page.getByLabel('Offset along wall (m)').fill('0.2');
+ await button('Save opening').click();await revision(7);
+ await button('Add opening').click();
+ await page.getByLabel('Opening type').selectOption('window');
+ await page.getByLabel('Opening name',{exact:true}).fill('Smoke window');
+ await page.getByLabel('Offset along wall (m)').fill('1.5');
+ await page.getByLabel('Opening height (m)').fill('0.7');
+ await button('Save opening').click();await revision(8);
+ const withOpenings=await readLayout();
+ assert.equal(withOpenings.openings.length,2);
+ await page.locator('svg[aria-label="2D floor plan"] [data-spatial-opening]').first().waitFor();
+ assert.equal(await page.locator('svg[aria-label="2D floor plan"] [data-spatial-opening]').count(),2);
+ await button('Inventory mode').click();
+ console.log('PASS: local door and window editing, shared persisted geometry and floor-plan symbols');
  // Real UI ZIP export/import after editing the shared spatial document.
  const originalId='space-family-cairo',original=await readWorkspace(originalId);
  const originalItem=original.belongings.find(b=>b.id==='item-passport-pouch');
@@ -190,6 +208,8 @@ try{
  assert.equal(restoredDoc.revision,1);
  assert.notEqual(restoredDoc.id,original.spatialDocuments[0].id);
  assert.equal(restoredDoc.furniture[0].yawDegrees,30);
+ assert.equal(restoredDoc.openings.length,2);
+ for(const opening of restoredDoc.openings){assert.ok(restoredDoc.rooms.some(r=>r.id===opening.roomId));assert.ok(!withOpenings.openings.some(o=>o.id===opening.id));}
  const restoredZone=restoredDoc.zones.find(z=>z.templateSlot==='drawer-1');
  const restoredNode=restored.nodes.find(n=>n.id===restoredZone.locationId);
  assert.equal(restoredNode.name,original.nodes.find(n=>n.id==='node-bedside-d1').name);
