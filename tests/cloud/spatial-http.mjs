@@ -248,6 +248,47 @@ checked(JSON.stringify(after.nodes.find(n=>n.id===innerNode))===JSON.stringify(b
 ok(await rpc(owner,'set_family_member_role',{p_space_id:space,p_user_id:editor.id,p_role:'viewer'}),'Downgrade editor');
 const backArgs={...moveArgs,p_operation_id:randomUUID(),p_expected_version:moved.version,p_expected_node_version:movedNode.version,p_allocation_id:moved.allocations[0].id,p_from_node_id:movedNode.parentId,p_to_node_id:node};
 denied(await moveContainer(editor,backArgs),'Live role downgrade');
+
+const beforeRelocationChecks=passed;
+const reloc=(who,args)=>rpc(who,'inventory_relocate_container',{...actorArgs(who,space),...args});
+const oldLayout=ok(await read(owner,space),'Before relocation layout');
+const secondRoom={id:'relocation-room',name:'Other room',origin:{x:8,z:0},dimensions:{width:4,depth:4,height:3}};
+const portable={id:'portable-box',name:'Portable box',templateId:'box-v1',roomId:'room',position:{x:1,y:0,z:1},dimensions:{width:0.5,depth:0.35,height:0.3},yawDegrees:30};
+const fixtureLayout={...oldLayout,revision:oldLayout.revision+1,rooms:[...oldLayout.rooms,secondRoom],furniture:[...oldLayout.furniture,portable],zones:[...oldLayout.zones,
+ {id:'portable-inside',name:'Inside box',kind:'interior',anchor:{kind:'furniture',furnitureId:portable.id},position:{x:0,y:0.15,z:0},locationId:outerNode},
+ {id:'relocation-floor',name:'Ground',kind:'ground',anchor:{kind:'room',roomId:secondRoom.id},position:{x:2,y:0,z:2},locationId:node},
+ {id:'relocation-edge',name:'Edge',kind:'ground',anchor:{kind:'room',roomId:secondRoom.id},position:{x:0,y:0,z:0},locationId:altTarget===movedNode.parentId?target:altTarget}
+]};
+// The original drawer is already bound; use a fresh, uniquely bound floor node.
+const floorNode=randomUUID();
+ok(await rpc(owner,'inventory_create',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_entity_id:floorNode,p_kind:'node',p_name:'Relocation floor',p_node_id:null,p_quantity:1}),'Create floor node');
+fixtureLayout.zones.find(z=>z.id==='relocation-floor').locationId=floorNode;
+ok(await save(owner,space,oldLayout.revision,fixtureLayout),'Author portable model');
+const relocationArgs={p_operation_id:randomUUID(),p_item_id:outer,p_expected_version:moved.version,p_container_node_id:outerNode,p_expected_node_version:movedNode.version,p_allocation_id:moved.allocations[0].id,p_from_node_id:movedNode.parentId,p_document_id:fixtureLayout.id,p_expected_revision:fixtureLayout.revision,p_destination_zone_id:'relocation-floor'};
+const preRelocation=ok(await snapshotOf(owner),'Relocation baseline');
+denied(await reloc(viewer,relocationArgs),'Viewer relocation');
+denied(await reloc(outsider,relocationArgs),'Outsider relocation');
+denied(await reloc(editor,relocationArgs),'Downgraded relocation');
+checked(!(await rpc(null,'inventory_relocate_container',{...actorArgs(owner,space),...relocationArgs})).ok,'Anon relocation rejected');
+for(const [label,patch] of [['Stale layout',{p_expected_revision:1}],['Foreign document',{p_document_id:'foreign'}],['Stale item',{p_expected_version:99}],['Stale node',{p_expected_node_version:99}],['Wrong allocation',{p_allocation_id:randomUUID()}],['Missing zone',{p_destination_zone_id:'missing'}],['Edge overflow',{p_destination_zone_id:'relocation-edge'}],['Self',{p_destination_zone_id:'portable-inside'}]]){
+ checked(ok(await reloc(owner,{...relocationArgs,...patch}),label).status==='conflict',label+' rejected');
+}
+checked(JSON.stringify(ok(await snapshotOf(owner),'Rejected relocation snapshot'))===JSON.stringify(preRelocation),'Rejected relocation keeps inventory');
+checked(JSON.stringify(ok(await read(owner,space),'Rejected relocation layout'))===JSON.stringify(fixtureLayout),'Rejected relocation keeps layout');
+checked(ok(await moveContainer(owner,backArgs),'Ordinary bound move').status==='conflict','Ordinary movement cannot bypass relocation');
+checked(ok(await reloc(owner,relocationArgs),'Relocate box').status==='ok','Atomic relocation accepted');
+const newLayout=ok(await read(owner,space),'Relocated layout'),newSnapshot=ok(await snapshotOf(owner),'Relocated inventory');
+const newBox=newSnapshot.items.find(v=>v.id===outer),newNode=newSnapshot.nodes.find(v=>v.id===outerNode);
+checked(newLayout.revision===fixtureLayout.revision+1,'Layout revision increments once');
+checked(newLayout.furniture.find(f=>f.id===portable.id).roomId===secondRoom.id,'Model changes room');
+checked(JSON.stringify(newLayout.furniture.find(f=>f.id===portable.id).position)===JSON.stringify(newLayout.zones.find(z=>z.id==='relocation-floor').position),'Model moves to exact marker');
+checked(JSON.stringify(newLayout.zones)===JSON.stringify(fixtureLayout.zones),'Zone bindings unchanged');
+checked(newNode.parentId===floorNode&&newBox.allocations[0].nodeId===floorNode&&newBox.version===moved.version+1&&newNode.version===movedNode.version+1,'Physical location and versions updated together');
+for(const id of [inner,content])checked(JSON.stringify(newSnapshot.items.find(v=>v.id===id))===JSON.stringify(preRelocation.items.find(v=>v.id===id)),'Nested content unchanged');
+checked(ok(await reloc(owner,relocationArgs),'Replay relocation').status==='already_processed','Replay idempotent');
+denied(await reloc(owner,{...relocationArgs,p_destination_zone_id:'relocation-edge'}),'Receipt mismatch','22023');
+checked(JSON.stringify(ok(await read(owner,space),'Replay layout'))===JSON.stringify(newLayout),'Replay does not change layout');
+console.log('PASS: '+(passed-beforeRelocationChecks)+' atomic cloud relocation HTTP checks');
 ok(await rpc(owner,'travel_command',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_command:{kind:'trip',tripId:randomUUID(),name:'Synthetic trip',destination:'Test city',departureDate:'2027-01-01',returnDate:null}}),'Create trip fixture');
-checked(ok(await moveContainer(owner,backArgs),'Trip protected').status==='conflict','Container movement blocked in trip workspace');
+checked(ok(await moveContainer(owner,{...backArgs,p_expected_version:newBox.version,p_expected_node_version:newNode.version,p_allocation_id:newBox.allocations[0].id,p_from_node_id:floorNode}),'Trip protected').status==='conflict','Container movement blocked in trip workspace');
 console.log('PASS: '+(passed-beforeContainers)+' container HTTP checks, nested contents, replay, concurrency and protected subtree');
