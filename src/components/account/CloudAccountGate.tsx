@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { AppShell } from '../layout/AppShell';
 import { effectiveWorkspacePage, workspacePage } from '../../domain/workspaceNavigation';
@@ -10,7 +10,8 @@ import { supabase } from '../../services/supabase';
 import { platformAdapter } from '../../platform/browserAdapter';
 import { applyThemeToDocument, useAppStore } from '../../store/useAppStore';
 import { accountCopy } from './accountCopy';
-import { InventoryAlpha } from './InventoryAlpha';
+import { AppLoadBoundary, AppLoading } from '../layout/AppLoadBoundary';
+const InventoryAlpha=lazy(()=>import('./InventoryAlpha').then(m=>({default:m.InventoryAlpha})));
 
 export function CloudAccountGate() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -128,7 +129,7 @@ function FamilyWorkspace({ actorId,accountEmail,signingOut,signOutError,onSignOu
   <div className="space-y-4">
     <p className="rounded-xl bg-accent-soft p-3 text-sm">{t.alpha}</p>
     {error && <p role="alert" className="text-sm text-red-600">{error === 'invite' ? t.inviteError : error === 'create' ? t.createError : t.error}</p>}
-    {selected&&<InventoryAlpha key={actorId+':'+selected.id+':'+selected.role} actorId={actorId} spaceId={selected.id} canWrite={canWrite} page={page} />}
+    {selected&&<AppLoadBoundary key={actorId+':'+selected.id+':'+selected.role}><Suspense fallback={<AppLoading/>}><InventoryAlpha actorId={actorId} spaceId={selected.id} canWrite={canWrite} page={page}/></Suspense></AppLoadBoundary>}
     {page==='settings'&&<>
     <div className="flex items-center justify-between gap-3"><p className="text-sm break-all">{accountEmail}</p><Button variant="outline" disabled={signingOut} onClick={onSignOut}>{t.signOut}</Button></div>
     {signOutError&&<p role="alert" className="text-sm text-red-600">{t.error}</p>}
