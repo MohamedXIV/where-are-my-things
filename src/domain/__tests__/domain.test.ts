@@ -1,3 +1,4 @@
+import {createCoalescedRefresh} from '../coalescedRefresh';
 import {compartmentReveal,resolveCompartmentZone} from '../compartmentReveal';
 import {editOpening,removeOpening,wallPoint,wallSegments} from '../spatialOpenings';
 import {farCutawayWalls} from '../spatialPresentation';
@@ -1286,4 +1287,20 @@ test('shelf reveal highlights one shelf without moving a furniture part',()=>{
  assert.equal(reveal.kind,'shelf');assert.equal(reveal.boxes.length,1);
  assert.deepEqual(reveal.offset,{x:0,y:0,z:0});
  assert.equal(reveal.partId,JSON.stringify([item.id,'shelf-1']));
+});
+
+test('refresh gate coalesces reconnect signals and never queues writes',()=>{
+ const gate=createCoalescedRefresh();
+ assert.equal(gate.acquire('write'),true);
+ assert.equal(gate.acquire('write'),false);
+ assert.equal(gate.acquire('refresh'),false);
+ assert.equal(gate.acquire('refresh'),false);
+ assert.equal(gate.release(),true);
+ assert.equal(gate.acquire('refresh'),true);
+ assert.equal(gate.acquire('refresh'),false);
+ assert.equal(gate.consumeRefresh(),true);
+ assert.equal(gate.busy,true);
+ assert.equal(gate.consumeRefresh(),false);
+ assert.equal(gate.release(),false);
+ assert.equal(gate.busy,false);
 });
