@@ -40,7 +40,7 @@ const ready=p=>p.getByText('Shared layout — server-acknowledged saves.',{exact
 async function open(u){
  const context=await browser.newContext({locale:'en-US',viewport:{width:1440,height:960},serviceWorkers:'block',
  storageState:{cookies:[],origins:[{origin:base.origin,localStorage:[{name:'sb-'+api.hostname.split('.')[0]+'-auth-token',value:JSON.stringify(u.session)}]}]}});
- const page=await context.newPage();page.setDefaultTimeout(25000);page.on('pageerror',e=>errors.push(e.message));
+ const page=await context.newPage();page.setDefaultTimeout(25000);page.on('pageerror',e=>{errors.push(e.message);console.log('Browser exception: '+e.message);});
  await page.goto(base.origin+'/locations');
  await page.locator('#desktop-space-select').selectOption(space);
  await ready(page);
@@ -55,7 +55,8 @@ try{
  const a=await open(owner),p=a.page;
  await button(p,'Create layout').click();await revision(1);
  await button(p,'Add Room').click();await p.locator('input[name="name"]').fill('Browser bedroom');
- await button(p,'Save').click();await revision(2);
+ await button(p,'Save').click();await revision(2);await ready(p);
+ await p.getByLabel('Furniture template').waitFor().catch(async e=>{console.log('Room-save UI: '+(await p.locator('body').innerText()).slice(0,4000));console.log('Browser exceptions: '+JSON.stringify(errors));throw e;});
  await p.getByLabel('Furniture template').selectOption('nightstand-v1');
  await button(p,'Add Furniture').click();await p.locator('input[name="name"]').fill('Browser nightstand');
  await button(p,'Save').click();let doc=await revision(3);
