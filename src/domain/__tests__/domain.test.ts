@@ -1,3 +1,4 @@
+import {worldStorageTargets,resolveWorldStorageTarget,worldTransferStillValid} from '../spatialTransfer';
 import {newPendingSpatialEdit,parsePendingSpatialEdit,spatialReplayState,canArchiveSpatialEdit,isSpatialValidationRejection} from '../pendingSpatialEdit';
 import {translateFurniture,resizeFurniture,rotateFurniture,resizeFurnitureHeight,MANIPULATION} from '../spatialManipulation';
 import {spatialGeometryIndex} from '../spatialGeometry';
@@ -1036,4 +1037,20 @@ test('definitive spatial rejection survives persistence and permits safe archive
  for(const code of ['42501','40001','57014','PGRST000'])assert.equal(isSpatialValidationRejection({code}),false);
  assert.equal(isSpatialValidationRejection({code:'22023'}),true);
  assert.equal(isSpatialValidationRejection(new Error('Network error')),false);
+});
+
+test('world drop resolves only visible authorized linked zones and rejects rebound or protected destinations',()=>{
+ const doc=spatialFixture();
+ const policy={blockedNodeIds:new Set<string>(),blockedItemIds:new Set<string>()};
+ const targets=worldStorageTargets(doc,'s',APARTMENT_FOCUS,new Set(['drawer']));
+ assert.deepEqual(targets,[{zoneId:'zone',nodeId:'drawer'}]);
+ assert.deepEqual(worldStorageTargets(doc,'foreign',APARTMENT_FOCUS,new Set(['drawer'])),[]);
+ assert.deepEqual(worldStorageTargets(doc,'s',APARTMENT_FOCUS,new Set()),[]);
+ assert.equal(resolveWorldStorageTarget(targets,'zone','drawer',policy),null);
+ assert.equal(resolveWorldStorageTarget(targets,'zone','other',{...policy,blockedNodeIds:new Set(['drawer'])}),null);
+ const draft={scope:'actor/s',itemId:'item',version:1,allocationId:'allocation',sourceNodeId:'other',destinationNodeId:'drawer',destinationZoneId:'zone',quantity:1};
+ assert.equal(worldTransferStillValid(draft,targets,policy),true);
+ assert.equal(worldTransferStillValid(draft,[{zoneId:'zone',nodeId:'new-drawer'}],policy),false);
+ assert.equal(worldTransferStillValid(draft,[],policy),false);
+ assert.equal(worldTransferStillValid(draft,targets,{...policy,blockedNodeIds:new Set(['drawer'])}),false);
 });
