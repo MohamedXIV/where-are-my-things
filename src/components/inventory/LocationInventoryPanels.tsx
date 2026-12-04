@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { DndContext, DragOverlay, pointerWithin, PointerSensor, useSensor, useSensors, useDraggable, type CollisionDetection, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { DndContext, DragOverlay, pointerWithin, PointerSensor, useSensor, useSensors, useDraggable, useDroppable, type CollisionDetection, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { useStore } from 'zustand';
 import { createInventoryWindowStore } from '../../store/inventoryWindowStore';
 import { WINDOW_HOST, windowPaintOrder } from '../../domain/inventoryWindows';
@@ -7,6 +7,7 @@ import { InventoryWindowFrame } from './InventoryWindowFrame';
 import { Link } from 'react-router-dom';
 import type { InventoryReadModel } from '../../domain/inventoryReadModel';
 import { locationInventoryRows, canTransferPanelRow, preparePanelTransfer, type LocationInventoryItem, type PanelTransferDraft, type PanelTransferPolicy } from '../../domain/locationInventory';
+import { resolveWorldStorageTarget, worldTransferStillValid, type WorldStorageTarget } from '../../domain/spatialTransfer';
 import type { SearchNode } from '../../domain/search';
 import { formatBreadcrumb } from '../../domain/containment';
 import { useAppStore } from '../../store/useAppStore';
@@ -44,6 +45,15 @@ const layouts: Record<View, string> = {
   list: 'grid gap-2',
 };
 
+export interface WorldDropConfig {
+ targets:readonly WorldStorageTarget[];
+ pickCanvas?:(canvas:HTMLCanvasElement,x:number,y:number)=>string|null;
+}
+function WorldDropSurface({id,enabled,children,floating}:{id:string;enabled:boolean;children:ReactNode;floating:boolean}){
+ const {setNodeRef,isOver}=useDroppable({id,disabled:!enabled,data:{world:true}});
+ return <div ref={setNodeRef} className={(floating?'absolute inset-0':'lg:col-span-2')+(isOver?' outline outline-2 outline-accent outline-offset-[-2px]':'')}>{children}</div>;
+}
+
 interface Props<T extends LocationInventoryItem & { isContainer: boolean }, N extends SearchNode> {
   model: InventoryReadModel<T, N>;
   renderPhoto: (item: T, name: string) => ReactNode;
@@ -51,10 +61,11 @@ interface Props<T extends LocationInventoryItem & { isContainer: boolean }, N ex
   reveal?:{key:string;nodeId:string;itemId:string};
   /** Renderer slot is not authoritative: open a location by its existing inventory ID. */
   renderWorkspace?: (openLocation: (nodeId: string) => void) => ReactNode;
+  worldDrop?:WorldDropConfig;
 }
 
 /** Scope changes must remount this component. Transfers are optional and use the existing writer. */
-export function LocationInventoryPanels<T extends LocationInventoryItem & { isContainer: boolean }, N extends SearchNode>({ model, renderPhoto, transfer, renderWorkspace, reveal }: Props<T, N>) {
+export function LocationInventoryPanels<T extends LocationInventoryItem & { isContainer: boolean }, N extends SearchNode>({ model, renderPhoto, transfer, renderWorkspace, reveal, worldDrop }: Props<T, N>) {
   const language = useAppStore(s => s.language);
   const t = copy[language];
   const m = transferCopy[language];
@@ -108,9 +119,30 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
   const candidate = available.some(node => node.id === selected) ? selected : '';
 
   const transferDisabled = !transfer || transfer.disabled || saving;
-  const targets = draft ? visible.filter(id => id !== draft.sourceNodeId && !transfer?.policy.blockedNodeIds.has(id)) : [];
+  const uniqueId=useId();
+  let worldId='world-drop:'+uniqueId;
+  while(allowed.has(worldId))worldId+=':';
+  const worldTargets=worldDrop?.targets??[];
+  const destinationIds=[...new Set([...visible,...worldTargets.map(t=>t.nodeId)])];
+  const targets = draft ? destinationIds.filter(id => id !== draft.sourceNodeId && !transfer?.policy.blockedNodeIds.has(id)) : [];
+  const collision:CollisionDetection=args=>{
+   const hits=topmostPanel(args);
+   const panelHits=hits.filter(hit=>hit.id!==worldId);
+   if(panelHits.length)return panelHits;
+   if(!worldDrop||transferDisabled||!transfer||!args.pointerCoordinates)return [];
+   const surface=args.droppableContainers.find(c=>c.id===worldId);
+   if(!surface||!hits.some(h=>h.id===worldId))return [];
+   const {x,y}=args.pointerCoordinates;
+   const element=document.elementFromPoint(x,y);
+   if(!element||!surface.node.current?.contains(element))return [];
+   const marker=element.closest('[data-spatial-drop-zone]');
+   const zoneId=marker?.getAttribute('data-spatial-drop-zone')??(element instanceof HTMLCanvasElement?worldDrop.pickCanvas?.(element,x,y):null);
+   const source=args.active.data.current?.draft as PanelTransferDraft|undefined;
+   if(!zoneId||!source||!resolveWorldStorageTarget(worldTargets,zoneId,source.sourceNodeId,transfer.policy))return [];
+   return [{id:worldId,data:{droppableContainer:surface,value:0,zoneId}}];
+  };
   const currentRow = draft ? locationInventoryRows(model, draft.sourceNodeId).find(r => r.item.id === draft.itemId && r.allocation.id === draft.allocationId) : undefined;
-  const draftValid = !!draft && !!currentRow && !!transfer && draft.scope === model.scope && visible.includes(draft.sourceNodeId) && currentRow.item.version === draft.version && canTransferPanelRow(currentRow.item, draft.sourceNodeId, transfer.policy) && targets.includes(draft.destinationNodeId) && Number.isInteger(draft.quantity) && draft.quantity >= 1 && draft.quantity <= currentRow.allocation.quantity;
+  const draftValid = !!draft && !!currentRow && !!transfer && draft.scope === model.scope && visible.includes(draft.sourceNodeId) && currentRow.item.version === draft.version && canTransferPanelRow(currentRow.item, draft.sourceNodeId, transfer.policy) && targets.includes(draft.destinationNodeId) && worldTransferStillValid(draft,worldTargets,transfer.policy) && Number.isInteger(draft.quantity) && draft.quantity >= 1 && draft.quantity <= currentRow.allocation.quantity;
   const chooseTransfer = (next: PanelTransferDraft) => { if (!transferDisabled) { setDraft(next); setError(false); } };
   function handleDragStart(event: DragStartEvent) {
     const source = event.active.data.current?.draft as PanelTransferDraft | undefined;
@@ -120,7 +152,14 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
   function handleDrop(event: DragEndEvent) {
     setDragLabel(null);
     const source = event.active.data.current?.draft as PanelTransferDraft | undefined;
-    if (!source || !event.over || typeof event.over.id !== 'string' || source.sourceNodeId === event.over.id || !visible.includes(event.over.id)) return;
+    if (!source || !event.over || typeof event.over.id !== 'string' || !transfer || transferDisabled) return;
+    if(event.over.id===worldId){
+      const zoneId=event.collisions?.find(hit=>hit.id===worldId)?.data?.zoneId;
+      const target=typeof zoneId==='string'?resolveWorldStorageTarget(worldTargets,zoneId,source.sourceNodeId,transfer.policy):null;
+      if(target)chooseTransfer({...source,destinationNodeId:target.nodeId,destinationZoneId:target.zoneId});
+      return;
+    }
+    if(source.sourceNodeId===event.over.id||!visible.includes(event.over.id))return;
     if (!transfer || transfer.policy.blockedNodeIds.has(event.over.id)) return;
     chooseTransfer({ ...source, destinationNodeId: event.over.id });
   }
@@ -135,7 +174,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
     finally { writeLock.current = false; setSaving(false); }
   }
 
-  return <DndContext sensors={sensors} collisionDetection={topmostPanel} onDragStart={handleDragStart} onDragCancel={()=>setDragLabel(null)} onDragEnd={handleDrop}><section className="rounded-2xl border border-border-hairline bg-surface p-3 space-y-3" aria-label={t.title}>
+  return <DndContext sensors={sensors} collisionDetection={collision} onDragStart={handleDragStart} onDragCancel={()=>setDragLabel(null)} onDragEnd={handleDrop}><section className="rounded-2xl border border-border-hairline bg-surface p-3 space-y-3" aria-label={t.title}>
     <div>
       <h2 className="font-semibold">{t.title}</h2>
       <p className="text-sm text-ink-muted">{t.hint}</p>
@@ -162,19 +201,19 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
     </div>}
     {draft && <form onSubmit={submitTransfer} className="rounded-xl border border-accent bg-surface p-3 space-y-2">
       <p className="font-semibold">{m.move}: {currentRow ? nameOf(currentRow.item) : draft.itemId} · {breadcrumb(draft.sourceNodeId)}</p>
-      <Select aria-label={m.target} value={targets.includes(draft.destinationNodeId) ? draft.destinationNodeId : ''} disabled={saving} onChange={e => setDraft({...draft, destinationNodeId: e.target.value})}>
+      <Select aria-label={m.target} value={targets.includes(draft.destinationNodeId) ? draft.destinationNodeId : ''} disabled={saving} onChange={e => {const id=e.target.value;setDraft({...draft,destinationNodeId:id,destinationZoneId:visible.includes(id)?undefined:worldTargets.find(t=>t.nodeId===id)?.zoneId});}}>
         <option value="">{m.target}</option>
         {targets.map(id => <option key={id} value={id}>{breadcrumb(id)}</option>)}
       </Select>
       <Input aria-label={m.quantity} type="number" min={1} max={currentRow?.allocation.quantity ?? 1} step={1} required value={draft.quantity} disabled={saving} onChange={e => setDraft({...draft, quantity: Number(e.target.value)})}/>
-      {(error || !currentRow || currentRow.item.version !== draft.version) && <p role="alert" className="text-sm text-red-600">{m.unavailable}</p>}
+      {(error || !currentRow || currentRow.item.version !== draft.version || (!!transfer&&!worldTransferStillValid(draft,worldTargets,transfer.policy))) && <p role="alert" className="text-sm text-red-600">{m.unavailable}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={transferDisabled || !draftValid}>{m.confirm}</Button>
         <Button type="button" variant="outline" disabled={saving} onClick={() => setDraft(null)}>{m.cancel}</Button>
       </div>
     </form>}
     <div ref={host} className={floating?'relative isolate overflow-hidden rounded-xl bg-surface-subtle':'grid gap-3 lg:grid-cols-2'} style={floating && (displayed.length || renderWorkspace) ? {height:bounds.height} : undefined}>
-      {renderWorkspace && <div className={floating?'absolute inset-0':'lg:col-span-2'}>{renderWorkspace(openLocation)}</div>}
+      {renderWorkspace && <WorldDropSurface id={worldId} enabled={!!worldDrop&&!transferDisabled} floating={floating}>{renderWorkspace(openLocation)}</WorldDropSurface>}
       {displayed.map(w => {
         const id = w.nodeId;
         const rows = locationInventoryRows(model, id);
@@ -186,7 +225,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
           {!rows.length ? <p className="text-sm text-ink-muted">{t.empty}</p> : <div className={layouts[view]}>
             {rows.map(({item, allocation}) => {
               const source: PanelTransferDraft = { scope: model.scope, itemId: item.id, version: item.version, allocationId: allocation.id, sourceNodeId: id, destinationNodeId: '', quantity: allocation.quantity };
-              const movable = !!transfer && canTransferPanelRow(item, id, transfer.policy) && visible.some(other => other !== id && !transfer.policy.blockedNodeIds.has(other));
+              const movable = !!transfer && canTransferPanelRow(item, id, transfer.policy) && destinationIds.some(other => other !== id && !transfer.policy.blockedNodeIds.has(other));
               return <div key={JSON.stringify([item.id, allocation.id])} className={"rounded-lg border bg-surface p-2 min-w-0 "+(reveal?.nodeId===id&&reveal.itemId===item.id?"border-accent ring-2 ring-accent":"border-border-hairline")}>
               <Link to={'/items/' + item.id} className={view === 'list' ? 'flex items-center gap-2' : 'block'}>
               <div className={view === 'list' ? 'w-14 h-14 shrink-0' : 'aspect-square w-full'}>{renderPhoto(item, nameOf(item))}</div>
@@ -202,5 +241,5 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
         </InventoryWindowFrame>;
       })}
     </div>
-  </section><DragOverlay>{dragLabel && <div className="rounded-lg bg-surface border border-accent px-3 py-2 shadow-lg text-sm text-ink">{dragLabel}</div>}</DragOverlay></DndContext>;
+  </section><DragOverlay style={{pointerEvents:'none'}}>{dragLabel && <div className="rounded-lg bg-surface border border-accent px-3 py-2 shadow-lg text-sm text-ink">{dragLabel}</div>}</DragOverlay></DndContext>;
 }
