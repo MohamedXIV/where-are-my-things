@@ -248,6 +248,7 @@ try{
  await restarted.context().setOffline(true);
  await restarted.getByText('Offline. One layout edit can be saved on this device after loading the layout.',{exact:true}).waitFor();
  await button(restarted,'Save opening').click();
+ await button(restarted,'Download draft copy').waitFor();
  assert.equal((await read()).revision,11);
  await restarted.context().setOffline(false);
  doc=await revision(12);
