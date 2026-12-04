@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import { editFurnitureTransform, type SpatialDocument, type GroundPoint, type SpatialFurniture } from '../../domain/spatialDocument';
 import { furnitureFootprint, rotateGround } from '../../domain/spatialGeometry';
-import { furnitureTemplate, FURNITURE_COLORS } from '../../domain/furnitureCatalog';
+import { furnitureTemplate, furniturePartColor } from '../../domain/furnitureCatalog';
 import { MANIPULATION, translateFurniture, resizeFurniture, rotateFurniture, resizeFurnitureHeight, type FurnitureTransform } from '../../domain/spatialManipulation';
 import { Button } from '../ui/button';
 import { Select } from '../ui/input';
