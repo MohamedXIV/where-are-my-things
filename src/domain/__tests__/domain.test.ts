@@ -1207,6 +1207,7 @@ test('custom subdivisions keep surviving slot IDs, labels and bindings; removal 
  assert.ok(Math.abs(kept.position.y-item.dimensions.height/8)<1e-9);
  const fourth=slots.find(z=>z.templateSlot==='drawer-4')!;
  assert.equal(fourth.locationId,null);
+ assert.throws(()=>parseSpatialDocument({...expanded,furniture:expanded.furniture.map(f=>f.id===item.id?{...f,customization:{count:3}}:f)},doc.spaceId),/Subdivision slot exceeds/);
  const blocked={...expanded,zones:expanded.zones.map(z=>z.id===fourth.id?{...z,locationId:'drawer'}:z)};
  assert.throws(()=>customizeFurniture(blocked,3,item.id,{count:3},newId),/Unbind/);
  assert.throws(()=>customizeFurniture(expanded,2,item.id,{count:3},newId),/revision/);
