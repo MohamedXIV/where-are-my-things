@@ -34,10 +34,10 @@ Feature scope frozen: finish the approved journeys, do not add unrelated functio
 | Area | Current evidence / remaining gate |
 | --- | --- |
 | Local inventory and spatial workspace | Local Chromium production smoke passed: room, furniture, binding, stale draft, search reveal, renderer switching, reload and narrow RTL. Broader capture, nested containers, packing and ZIP/photo restore still require end-to-end verification. |
-| Shared 2D/3D | Parametric furniture, apartment/room/object focus, floating windows and visual search implemented; direct 3D manipulation, world drop, touch UX and visual polish remain. |
+| Shared 2D/3D | Parametric furniture, apartment/room/object focus, floating windows and visual search implemented; 3D move/yaw gizmo preview and accessible step controls are in the follow-up PR (pending CI); 3D scale, world drop, touch UX and visual polish remain. |
 | Cloud persistence | Hosted dev migration #10 applied; 24 rollback SQL checks. Private table + authenticated revision-checked RPC. 19 real HTTP checks passed in isolated Supabase CI. |
 | Shared cloud workspace | PR #61 merged, CI #47169126204 passed three-account Chromium E2E with owner/editor/viewer, stale conflict and workspace isolation. Cloud flag remains off by default; hosted endpoint and actual Google OAuth are not verified. |
-| Offline spatial | PR #62 merged; CI #47180057607 verified durable single pending edit, reconnect replay, page-closure recovery and conflict archive. Definitive rejection recovery follow-up pending CI. No unauthorized cold start or multiple-edit queue. |
+| Offline spatial | PR #62 merged; CI #47180057607 verified durable single pending edit, reconnect replay, page-closure recovery and conflict archive. PR #63 merged; CI #47268047626 verified real validation rejection, restart, archive and resumed editing. No unauthorized cold start or multiple-edit queue. |
 | Release | PWA bandwidth and offline reload, Android native permissions/camera/OAuth, physical GPU/mobile tests, private Storage and backup recovery, hosted multi-device verification remain. |
 
 Next order: complete offline spatial recovery tests; finish approved spatial interaction/mobile polish; optimize first-load and offline app shell; verify hosted Auth/Storage and restore; test PWA/Android. No Gemini until separately approved.
