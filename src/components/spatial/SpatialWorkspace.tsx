@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { generateUuid } from '../../db/dexie';
 import { newSpatialDocument } from '../../domain/spatialEdits';
 import { APARTMENT_FOCUS, resolveSpatialFocus, type SpatialFocus } from '../../domain/spatialFocus';
+import {compartmentReveal,resolveCompartmentZone,type CompartmentSelection} from '../../domain/compartmentReveal';
+import { spatialZoneLabel } from '../../domain/spatialLabels';
 import { worldStorageTargets } from '../../domain/spatialTransfer';
 import { resolveSpatialSearch, type SpatialSearchRequest } from '../../domain/spatialSearch';
 import type { SpatialDocument } from '../../domain/spatialDocument';
@@ -76,6 +78,15 @@ export function SpatialWorkspace<T extends WorkspaceItem,N extends SearchNode>({
  const searchCopy=language==='ar'?{found:'مكان المقتنى',fallback:'مكان التخزين غير مرتبط حاليًا بالمخطط؛ تم إتاحة نافذته العادية.',stale:'تغيّر مكان المقتنى أو لم يعد متاحًا. ابحث عنه مجددًا.',clear:'إزالة التمييز'}:{found:'Located belonging',fallback:'This storage location is not currently linked to the layout; its ordinary inventory panel is available.',stale:'The belonging moved or is no longer available. Search again.',clear:'Clear highlight'};
  const locatedItem=target&&model.items.find(i=>i.id===target.request.itemId);
  const highlightZoneId=target?.request.zoneId??null;
+ // Selection is transient, scoped to the exact binding and current search intent.
+ const [selection,setSelection]=useState<{documentId:string;requestKey:string|undefined;value:CompartmentSelection|null}|null>(null);
+ const selectionValue=doc&&selection?.documentId===doc.id&&selection.requestKey===searchRequestKey?selection.value:
+  target?.request.zoneId?{zoneId:target.request.zoneId,nodeId:target.request.nodeId}:null;
+ const selectedZone=doc&&show&&(!build||!canEdit)?resolveCompartmentZone(doc,spaceId,focus,allowed,selectionValue):null;
+ const reveal=useMemo(()=>doc&&selectedZone&&selectionValue?compartmentReveal(doc,spaceId,focus,allowed,selectionValue):null,[doc,spaceId,focus,allowed,selectedZone,selectionValue?.zoneId,selectionValue?.nodeId]);
+ const onZoneSelected=(zoneId:string,nodeId:string)=>{if(doc&&(!build||!canEdit))setSelection({documentId:doc.id,requestKey:searchRequestKey,value:{zoneId,nodeId}});};
+ const closeReveal=()=>{if(doc)setSelection({documentId:doc.id,requestKey:searchRequestKey,value:null});};
+ const revealCopy=language==='ar'?{selected:'مكان التخزين المحدد',close:'إغلاق معاينة المقصورة'}:{selected:'Selected storage compartment',close:'Close compartment preview'};
  async function create(){
   if(!ready||doc||loadError||!canEdit||writeBlocked||lock.current)return;
   lock.current=true;setBusy(true);setError(false);
@@ -113,10 +124,14 @@ export function SpatialWorkspace<T extends WorkspaceItem,N extends SearchNode>({
    {target&&!target.focus&&<p className="text-xs text-ink-muted">{searchCopy.fallback}</p>}
    <Button type="button" size="sm" variant="outline" onClick={()=>setDismissedKey(searchRequestKey)}>{searchCopy.clear}</Button>
   </div>}
+  {doc&&selectedZone&&<div className="rounded-xl border border-border-hairline bg-surface p-2 flex items-center flex-wrap gap-2" role="status" data-compartment-zone={selectedZone.id}>
+   <span className="text-xs text-ink-muted">{revealCopy.selected}: <strong className="text-ink">{spatialZoneLabel(doc,selectedZone,language)}</strong></span>
+   <Button type="button" size="sm" variant="outline" onClick={closeReveal}>{revealCopy.close}</Button>
+  </div>}
   {doc&&build&&canEdit&&<SpatialBuildControls key={'build:'+doc.id} document={doc} nodes={model.nodes} language={language} save={save} writeBlocked={writeBlocked}/>}
   {doc&&build&&canEdit&&(mode==='local'||import.meta.env.VITE_CLOUD_OPENINGS_ALPHA==='true')&&<SpatialOpeningEditor key={'openings:'+doc.id} document={doc} language={language} save={save} writeBlocked={writeBlocked}/>}
   {doc&&build&&canEdit&&(mode==='local'||import.meta.env.VITE_CLOUD_FURNITURE_CUSTOMIZATION_ALPHA==='true')&&doc.furniture.length>0&&<FurnitureCustomizationEditor key={'customization:'+doc.id} document={doc} language={language} save={save} writeBlocked={writeBlocked}/>}
   <LocationInventoryPanels model={model} reveal={target&&searchRequestKey?{key:searchRequestKey,nodeId:target.request.nodeId,itemId:target.request.itemId}:undefined} transfer={{...transfer,disabled:transfer.disabled||(build&&canEdit)}} renderPhoto={renderPhoto} worldDrop={worldTargets.length?{targets:worldTargets,pickCanvas:(canvas,x,y)=>dropPicker.current?.(canvas,x,y)??null}:undefined}
-    renderWorkspace={doc&&show?(openLocation)=>renderer==='3d'&&doc.rooms.length>0?<SpatialRendererBoundary language={language} onFallback={fallback}><Suspense fallback={<p role="status" className="p-4 text-sm text-ink-muted">{viewCopy.loading}</p>}><SpatialRoom3D document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build||!canEdit} edit={build&&canEdit?{blocked:writeBlocked,save}:undefined} registerDropPicker={registerDropPicker} onFallback={fallback}/></Suspense></SpatialRendererBoundary>:<SpatialFloorPlan document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build}/>:undefined}/>
+    renderWorkspace={doc&&show?(openLocation)=>renderer==='3d'&&doc.rooms.length>0?<SpatialRendererBoundary language={language} onFallback={fallback}><Suspense fallback={<p role="status" className="p-4 text-sm text-ink-muted">{viewCopy.loading}</p>}><SpatialRoom3D document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} compartment={reveal} onZoneSelected={onZoneSelected} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build||!canEdit} edit={build&&canEdit?{blocked:writeBlocked,save}:undefined} registerDropPicker={registerDropPicker} onFallback={fallback}/></Suspense></SpatialRendererBoundary>:<SpatialFloorPlan document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={selectedZone?.id??highlightZoneId} onZoneSelected={onZoneSelected} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build}/>:undefined}/>
  </div>;
 }
