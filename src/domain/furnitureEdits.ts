@@ -1,4 +1,4 @@
-import { parseSpatialDocument, type SpatialDocument, type SpatialFurniture, type SpatialZone } from './spatialDocument';
+import { furnitureSchema, parseSpatialDocument, type SpatialDocument, type SpatialFurniture, type SpatialZone } from './spatialDocument';
 import { effectiveFurnitureTemplate, scaleFurniturePoint, rescaleFurnitureZones } from './furnitureCatalog';
 
 /** New furniture and its visual zones are admitted as a single revision. No inventory records are created. */
@@ -31,9 +31,8 @@ export function customizeFurniture(doc:SpatialDocument,expectedRevision:number,i
  if(doc.revision!==expectedRevision)throw new Error('Spatial revision conflict');
  const previous=doc.furniture.find(f=>f.id===id);
  if(!previous)throw new Error('Furniture unavailable');
- const item={...previous,customization};
- // Validate the requested shape before deriving any geometry.
- parseSpatialDocument({...doc,furniture:doc.furniture.map(f=>f.id===id?item:f)},doc.spaceId);
+ // Validate the furniture first, then validate the complete new document after slot reflow.
+ const item=furnitureSchema.parse({...previous,customization});
  const oldTemplate=effectiveFurnitureTemplate(previous),nextTemplate=effectiveFurnitureTemplate(item);
  const oldKeys=new Set(oldTemplate?.slots.map(s=>s.key)??[]);
  const newKeys=new Set(nextTemplate?.slots.map(s=>s.key)??[]);
