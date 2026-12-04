@@ -116,6 +116,7 @@ export function copyBackup(m:SpaceBackupManifest,newId:()=>string,ownerName:stri
   const roomIds=new Map(doc.rooms.map(r=>[r.id,newId()]));
   const furnitureIds=new Map(doc.furniture.map(f=>[f.id,newId()]));
   return {...doc,id:newId(),spaceId,revision:1,
+   ...(doc.openings?{openings:doc.openings.map(o=>({...o,id:newId(),roomId:roomIds.get(o.roomId)!}))}:{}),
    rooms:doc.rooms.map(r=>({...r,id:roomIds.get(r.id)!})),
    furniture:doc.furniture.map(f=>({...f,id:furnitureIds.get(f.id)!,roomId:roomIds.get(f.roomId)!})),
    zones:doc.zones.map(z=>({...z,id:newId(),locationId:node(z.locationId)??null,anchor:z.anchor.kind==='room'?{kind:'room' as const,roomId:roomIds.get(z.anchor.roomId)!}:{kind:'furniture' as const,furnitureId:furnitureIds.get(z.anchor.furnitureId)!}}))

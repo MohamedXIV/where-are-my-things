@@ -1,3 +1,4 @@
+import {editOpening,removeOpening,wallPoint,wallSegments} from '../spatialOpenings';
 import {farCutawayWalls} from '../spatialPresentation';
 import {worldStorageTargets,resolveWorldStorageTarget,worldTransferStillValid} from '../spatialTransfer';
 import {createFurniturePreview} from '../../components/spatial/babylonFurnitureTransform';
@@ -1139,6 +1140,50 @@ test('Babylon cutaway follows orbit without moving or changing storage targets',
    assert.deepEqual(marker.position.asArray(),original);
    assert.equal(result.markerLocations.get(marker.id),'drawer');
   }
+  result.scene.dispose();
+ }finally{engine.dispose();}
+});
+
+test('wall openings are optional, globally identified, bounded and non-overlapping',()=>{
+ const doc=spatialFixture(),room=doc.rooms[0];
+ const door={id:'door-a',name:'Door',kind:'door' as const,roomId:room.id,wall:'minZ' as const,offset:0.2,width:0.8,height:2,sill:0};
+ const win={...door,id:'window-a',name:'Window',kind:'window' as const,offset:1.2,width:0.8,height:0.6,sill:0.9};
+ const first=editOpening(doc,doc.revision,door),next=editOpening(first,first.revision,win);
+ assert.equal(doc.openings,undefined);assert.equal(next.openings?.length,2);
+ assert.throws(()=>editOpening(next,next.revision,{...win,id:'overlap',offset:0.5}));
+ assert.throws(()=>editOpening(next,next.revision,{...win,id:doc.id}));
+ assert.throws(()=>editOpening(next,next.revision,{...win,roomId:'missing'}));
+ assert.throws(()=>editOpening(next,next.revision,{...door,sill:0.2}));
+ assert.throws(()=>editOpening(next,next.revision,{...door,width:room.dimensions.width+1}));
+ assert.throws(()=>editOpening(next,1,door));
+ assert.throws(()=>parseSpatialDocument({...next,rooms:[{...room,dimensions:{...room.dimensions,width:0.5}}]},doc.spaceId));
+ assert.deepEqual(wallPoint(room,'maxX',0.2),{x:room.origin.x+room.dimensions.width,z:room.origin.z+0.2});
+ const segments=wallSegments(room.dimensions.width,room.dimensions.height,[door,win]);
+ const area=segments.reduce((s,p)=>s+(p.end-p.start)*(p.top-p.bottom),0);
+ assert.ok(Math.abs(area-(room.dimensions.width*room.dimensions.height-door.width*door.height-win.width*win.height))<1e-8);
+ assert.equal(projectSpatialView(next,{kind:'room',roomId:room.id})?.openings.length,2);
+ assert.equal(projectSpatialView(next,{kind:'object',furnitureId:doc.furniture[0].id})?.openings.length,0);
+ assert.equal(removeOpening(next,next.revision,door.id).openings?.length,1);
+ assert.deepEqual(next.zones,doc.zones);
+});
+
+test('Babylon wall opening uses segmented non-pickable walls and follows cutaway',()=>{
+ const doc=spatialFixture(),room=doc.rooms[0];
+ const next=editOpening(doc,1,{id:'window-a',name:'Window',kind:'window',roomId:room.id,wall:'minZ',offset:1,width:1,height:1,sill:1});
+ const engine=new NullEngine();
+ try{
+  const result=createBabylonSpatialScene(engine,projectSpatialView(next,{kind:'room',roomId:room.id})!,new Set(['drawer']));
+  const meshes=result.scene.meshes.filter(m=>m.id.startsWith('back-wall:'+room.id));
+  assert.equal(meshes.length,4);
+  const marker=result.scene.getMeshById('opening:window-a')!;
+  assert.ok(marker);assert.equal(marker.isPickable,false);
+  for(const alpha of [Math.PI/4,5*Math.PI/4]){
+   result.camera.alpha=alpha;result.scene.render();
+   const visible=farCutawayWalls({x:room.origin.x+room.dimensions.width/2,z:room.origin.z+room.dimensions.depth/2},result.camera.position).includes('minZ');
+   assert.equal(marker.isEnabled(),visible);
+   for(const m of meshes){assert.equal(m.isEnabled(),visible);assert.equal(m.isPickable,false);}
+  }
+  assert.equal(result.markerLocations.get('zone:zone'),'drawer');
   result.scene.dispose();
  }finally{engine.dispose();}
 });

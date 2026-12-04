@@ -1,6 +1,7 @@
 import type { SpatialDocument, GroundPoint } from '../../domain/spatialDocument';
 import { APARTMENT_FOCUS, spatialFocusSlice, resolveSpatialFocus, type SpatialFocus } from '../../domain/spatialFocus';
 import { SPATIAL_PALETTE as PALETTE } from '../../domain/spatialPresentation';
+import { wallPoint } from '../../domain/spatialOpenings';
 import { spatialZoneLabel } from '../../domain/spatialLabels';
 import { furnitureParts, FURNITURE_COLORS } from '../../domain/furnitureCatalog';
 import { roomFootprint, furnitureFootprint, zoneWorldPosition, spatialGeometryIndex, furnitureWorldPosition, rotateGround } from '../../domain/spatialGeometry';
@@ -63,6 +64,15 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
           onKeyDown={e=>{if(interactive&&focus.kind==='apartment'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onFocus?.({kind:'room',roomId:room.id});}}}><title>{name(room)}</title></polygon>
         {focus.kind==='apartment'&&<text x={room.origin.x+room.dimensions.width/2} y={room.origin.z+room.dimensions.depth/2} fontSize={Math.min(room.dimensions.width,room.dimensions.depth)*0.12} textAnchor="middle" fill="#554a40" pointerEvents="none">{name(room)}</text>}
       </g>)}
+      {focus.kind!=='object'&&(doc.openings??[]).map(o=>{
+        const room=rooms.get(o.roomId);if(!room)return null;
+        const a=wallPoint(room,o.wall,o.offset),b=wallPoint(room,o.wall,o.offset+o.width);
+        return <g key={o.id} data-spatial-opening={o.id} pointerEvents="none">
+          <title>{name(o)}</title>
+          <rect x={Math.min(a.x,b.x)-(a.x===b.x?PLAN_STYLE.roomStroke*1.5:0)} y={Math.min(a.z,b.z)-(a.z===b.z?PLAN_STYLE.roomStroke*1.5:0)} width={Math.max(Math.abs(b.x-a.x),PLAN_STYLE.roomStroke*3)} height={Math.max(Math.abs(b.z-a.z),PLAN_STYLE.roomStroke*3)} fill={room.kind==='corridor'?PALETTE.corridor:PALETTE.floor}/>
+          <line x1={a.x} y1={a.z} x2={b.x} y2={b.z} stroke={o.kind==='window'?'#4089a3':'#926d4e'} strokeWidth={PLAN_STYLE.roomStroke*1.5} strokeDasharray={o.kind==='door'?'0.09 0.06':undefined}/>
+        </g>;
+      })}
       {furniture.map(({item,vertices,parts})=><g key={item.id} role={interactive&&focus.kind==='room'&&onFocus?'button':undefined} tabIndex={interactive&&focus.kind==='room'&&onFocus?0:undefined} aria-label={name(item)}
         onClick={()=>{if(interactive&&focus.kind==='room')onFocus?.({kind:'object',furnitureId:item.id});}}
         onKeyDown={e=>{if(interactive&&focus.kind==='room'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onFocus?.({kind:'object',furnitureId:item.id});}}}>
