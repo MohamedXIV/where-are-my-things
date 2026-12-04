@@ -174,7 +174,7 @@ try{
  // must open confirmation, not change the allocation before approval.
  const targetZone=randomUUID();
  await rpc(owner,'save_spatial_document',{...args(owner,space),p_expected_revision:9,p_document:{...doc,revision:10,zones:[...doc.zones,{id:targetZone,name:'Drop shelf',kind:'ground',anchor:{kind:'room',roomId:doc.rooms[0].id},position:{x:2,y:0,z:2},locationId:destination}]}});
- await restarted.setViewportSize({width:1440,height:1600});
+ await restarted.setViewportSize({width:1440,height:2600});
  await button(restarted,'Refresh layout').click();await ready(restarted);
  await button(restarted,'Inventory mode').click();
  await button(restarted,'Docked panels').click();
@@ -186,11 +186,18 @@ try{
  const marker=restarted.locator('svg[aria-label="2D floor plan"] [data-spatial-drop-zone="'+targetZone+'"]');
  await handle.scrollIntoViewIfNeeded();await marker.scrollIntoViewIfNeeded();
  const start=await handle.boundingBox(),end=await marker.boundingBox();assert.ok(start&&end);
+ const startX=start.x+start.width/2,startY=start.y+start.height/2,endX=end.x+end.width/2,endY=end.y+end.height/2;
+ const hit=(x,y)=>restarted.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);return {tag:el?.tagName,zone:el?.closest('[data-spatial-drop-zone]')?.getAttribute('data-spatial-drop-zone'),label:el?.closest('button')?.getAttribute('aria-label'),width:innerWidth,height:innerHeight};},{x,y});
+ assert.equal((await hit(startX,startY)).label,'Drag or choose destination: Browser passport','source must be visible and hit-testable');
+ assert.equal((await hit(endX,endY)).zone,targetZone,'destination must be visible and hit-testable');
  await restarted.mouse.move(start.x+start.width/2,start.y+start.height/2);
  await restarted.mouse.down();
  await restarted.mouse.move(start.x+start.width/2+12,start.y+start.height/2,{steps:3});
  await restarted.mouse.move(end.x+end.width/2,end.y+end.height/2,{steps:20});
- await restarted.mouse.up();
+ try{
+  await restarted.locator('[data-world-drop-over="true"]').waitFor({timeout:5000});
+ }catch(error){console.log('World drop pointer diagnostic:',await hit(endX,endY));throw error;}
+ finally{await restarted.mouse.up();}
  await button(restarted,'Confirm move').waitFor();
  assert.equal(await panelsOwner.getByLabel('Destination',{exact:true}).inputValue(),destination);
  const inventory=()=>rpc(owner,'workspace_snapshot',args(owner,space));
