@@ -73,3 +73,68 @@ denied(await save(editor,space,3,{...edited,revision:4}),'Existing token cannot 
 checked(ok(await read(editor,space),'Downgraded viewer read').revision===3,'Downgraded viewer reads');
 checked(ok(await read(owner,space),'Final read').name===edited.name,'Denied writes did not change document');
 console.log('PASS: '+passed+' authenticated HTTP spatial checks, including competing writes and live role downgrade');
+
+// Real binary storage checks. All identities, files and requests remain in the disposable local stack.
+const beforePhotos=passed;
+const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAABP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/ALAFCv/Z','base64');
+const item=randomUUID(),photoId=randomUUID();
+ok(await rpc(owner,'inventory_create',{...actorArgs(owner,space),p_operation_id:randomUUID(),p_entity_id:item,p_kind:'item',p_name:'Synthetic test item',p_node_id:node,p_quantity:1}),'Create photo fixture item');
+const reserveArgs=who=>({...actorArgs(who,space),p_item_id:item,p_photo_id:photoId,p_byte_size:jpeg.length,p_thumb_byte_size:jpeg.length});
+const finalize=who=>rpc(who,'photo_finalize',{...actorArgs(who,space),p_photo_id:photoId});
+const list=who=>rpc(who,'photo_list',{...actorArgs(who,space),p_item_id:item});
+const objectPath=space+'/'+item+'/'+photoId+'.jpg';
+const thumbPath=space+'/'+item+'/'+photoId+'.thumb.jpg';
+async function object(who,path,method='GET',body,headers={}){
+ const suffix=method==='GET'?'authenticated/':'';
+ return fetch(new URL('/storage/v1/object/'+suffix+'space-photos/'+path,base),{
+  method,headers:{apikey:anon,...(who?{Authorization:'Bearer '+who.token}:{}),...(body?{'Content-Type':'image/jpeg','x-upsert':'false'}:{}),...headers},body,signal:AbortSignal.timeout(20000)
+ });
+}
+async function refused(response,label){
+ checked([400,401,403,404].includes(response.status),label+' HTTP '+response.status);
+ await response.arrayBuffer();
+}
+denied(await rpc(viewer,'photo_reserve_pair',reserveArgs(viewer)),'Viewer reserve');
+denied(await rpc(outsider,'photo_reserve_pair',reserveArgs(outsider)),'Outsider reserve');
+await refused(await object(owner,objectPath,'POST',jpeg),'Unreserved upload');
+const pair=ok(await rpc(owner,'photo_reserve_pair',reserveArgs(owner)),'Reserve image pair');
+checked(pair.path===objectPath&&pair.thumbPath===thumbPath,'Reserved exact paths');
+checked(ok(await finalize(owner),'Finalize missing bytes').status==='missing','Missing bytes not ready');
+await refused(await object(viewer,objectPath,'POST',jpeg),'Viewer upload');
+await refused(await object(outsider,objectPath,'POST',jpeg),'Outsider upload');
+await refused(await object(null,objectPath,'POST',jpeg),'Anonymous upload');
+const mainUpload=await object(owner,objectPath,'POST',jpeg);
+checked(mainUpload.ok,'Authorized original upload HTTP '+mainUpload.status);
+await mainUpload.arrayBuffer();
+await refused(await object(owner,objectPath),'Unfinalized original hidden even from owner');
+checked(ok(await finalize(owner),'Finalize missing thumbnail').status==='missing','Partial upload not ready');
+checked(ok(await list(owner),'Pending photo list').length===0,'Pending photo absent from list');
+const thumbUpload=await object(owner,thumbPath,'POST',jpeg);
+checked(thumbUpload.ok,'Authorized thumbnail upload HTTP '+thumbUpload.status);
+await thumbUpload.arrayBuffer();
+checked(ok(await finalize(owner),'Finalize photo pair').status==='ready','Complete pair finalized');
+checked(ok(await finalize(owner),'Replay finalize').status==='ready','Finalization idempotent');
+for(const who of [owner,viewer,editor]){
+ for(const path of [objectPath,thumbPath]){
+  const response=await object(who,path);
+  checked(response.ok,'Member download HTTP '+response.status);
+  checked(Buffer.from(await response.arrayBuffer()).equals(jpeg),'Downloaded bytes equal uploaded fixture');
+ }
+}
+await refused(await object(outsider,objectPath),'Foreign original read');
+await refused(await object(outsider,thumbPath),'Foreign thumbnail read');
+await refused(await object(null,objectPath),'Anonymous read');
+const publicRead=await fetch(new URL('/storage/v1/object/public/space-photos/'+objectPath,base));
+await refused(publicRead,'Public URL must not serve private image');
+denied(await list(outsider),'Foreign photo list');
+checked(ok(await list(viewer),'Viewer photo list').some(p=>p.id===photoId&&p.path===objectPath),'Viewer sees finalized metadata');
+await refused(await object(owner,objectPath,'POST',jpeg,{'x-upsert':'true'}),'Ready object overwrite');
+const unchanged=await object(owner,objectPath);
+checked(unchanged.ok&&Buffer.from(await unchanged.arrayBuffer()).equals(jpeg),'Denied overwrite preserves original bytes');
+ok(await rpc(owner,'set_family_member_role',{p_space_id:space,p_user_id:editor.id,p_role:'editor'}),'Restore editor for storage test');
+const pendingId=randomUUID();
+const pending=ok(await rpc(editor,'photo_reserve',{...actorArgs(editor,space),p_item_id:item,p_photo_id:pendingId,p_byte_size:jpeg.length}),'Reserve as editor');
+ok(await rpc(owner,'set_family_member_role',{p_space_id:space,p_user_id:editor.id,p_role:'viewer'}),'Downgrade before upload');
+await refused(await object(editor,pending.path,'POST',jpeg),'Existing token cannot upload after downgrade');
+denied(await rpc(editor,'photo_finalize',{...actorArgs(editor,space),p_photo_id:pendingId}),'Downgraded finalize');
+console.log('PASS: '+(passed-beforePhotos)+' private binary Storage checks, including exact bytes and live role downgrade');
