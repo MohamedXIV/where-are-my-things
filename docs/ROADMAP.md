@@ -38,9 +38,13 @@ Feature scope frozen: finish the approved journeys, do not add unrelated functio
 | Cloud persistence | Hosted dev migration #10 applied; 24 rollback SQL checks. Private table + authenticated revision-checked RPC. 19 real HTTP checks passed in isolated Supabase CI. |
 | Shared cloud workspace | PR #61 merged, CI #47169126204 passed three-account Chromium E2E with owner/editor/viewer, stale conflict and workspace isolation. Cloud flag remains off by default; hosted endpoint and actual Google OAuth are not verified. |
 | Offline spatial | PR #62 merged; CI #47180057607 verified durable single pending edit, reconnect replay, page-closure recovery and conflict archive. PR #63 merged; CI #47268047626 verified real validation rejection, restart, archive and resumed editing. No unauthorized cold start or multiple-edit queue. |
-| Release | PR #67 merged; CI #47303695757 verified service-worker cache deduplication (7514.64 KiB local build) and offline photo deep-link/reload. Lazy startup follow-up pending CI; Android native permissions/camera/OAuth, physical GPU/mobile tests, private Storage and backup recovery, hosted multi-device verification remain. |
+| Release | PR #67 merged; CI #47303695757 verified service-worker cache deduplication (7514.64 KiB local build) and offline photo deep-link/reload. PR #68 merged (CI #47324410543): local startup 253757 gzip bytes; pre-auth cloud startup 226426 gzip bytes; PWA offline deep link passed. Android native permissions/camera/OAuth, physical GPU/mobile tests, private Storage and backup recovery, hosted multi-device verification remain. |
 
 Next order: complete offline spatial recovery tests; finish approved spatial interaction/mobile polish; optimize first-load and offline app shell; verify hosted Auth/Storage and restore; test PWA/Android. No Gemini until separately approved.
+
+## Security-first release policy (2026-12-04)
+
+Security is a blocking release gate. See [SECURITY_RELEASE_GATES.md](SECURITY_RELEASE_GATES.md). No real household data or public beta until the security evidence and residual risks have been reviewed; no paid services or hosted configuration changes without explicit owner approval.
 
 ## Original release gates (retained)
 
