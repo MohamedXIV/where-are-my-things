@@ -10,8 +10,10 @@ const copy={
  en:{title:'Private photos',select:'Choose a belonging',add:'Add photo',retry:'Retry upload',refresh:'Refresh photos',pending:'A compressed photo is saved on this device, awaiting upload.',empty:'No photos',view:'View photo',error:'Photo operation could not finish. Any queued upload is retained.',preparing:'Working…',close:'Close photo',choose:'Select image (JPEG, PNG or other supported format)',failed:'Cannot display photo'},
  ar:{title:'الصور الخاصة',select:'اختر مقتنى',add:'إضافة صورة',retry:'إعادة محاولة الرفع',refresh:'تحديث الصور',pending:'صورة مضغوطة محفوظة على الجهاز في انتظار الرفع.',empty:'لا توجد صور',view:'عرض الصورة',error:'تعذرت عملية الصور. أي رفع معلق ما زال محفوظًا.',preparing:'جارٍ العمل…',close:'إغلاق الصورة',choose:'اختر صورة (JPEG أو PNG أو صيغة مدعومة)',failed:'تعذر عرض الصورة'},
 } as const;
-export function PhotoAlpha({actorId,spaceId,canWrite,items,confirmedIds,pendingCount,enqueue,fixedItemId}:{actorId:string;spaceId:string;canWrite:boolean;items:{id:string;name:string}[];confirmedIds:string[];pendingCount:number;fixedItemId?:string;enqueue:(p:PendingPhoto)=>Promise<void>}){
- const t=copy[useAppStore(s=>s.language)];
+export function PhotoAlpha({actorId,spaceId,canWrite,items,confirmedIds,pendingCount,enqueue,fixedItemId,revoke}:{actorId:string;spaceId:string;canWrite:boolean;items:{id:string;name:string}[];confirmedIds:string[];pendingCount:number;fixedItemId?:string;enqueue:(p:PendingPhoto)=>Promise<void>;revoke?:(itemId:string,photoId:string)=>Promise<void>}){
+ const language=useAppStore(s=>s.language);const t=copy[language];
+ const removeCopy=language==='ar'?{remove:'إزالة الصورة',confirm:'تأكيد الإزالة',cancel:'إلغاء',warning:'سيُمنع الوصول إلى الصورة. إزالة الملف من التخزين عملية منفصلة.'}:{remove:'Remove photo',confirm:'Confirm photo removal',cancel:'Cancel removal',warning:'Access to this photo will be revoked. Physical storage cleanup is separate.'};
+ const [removing,setRemoving]=useState<string|null>(null);
  const [itemId,setItemId]=useState('');
  const [photos,setPhotos]=useState<CloudPhoto[]>([]);
  const [busy,setBusy]=useState(false);
@@ -35,7 +37,7 @@ export function PhotoAlpha({actorId,spaceId,canWrite,items,confirmedIds,pendingC
  },[actorId,spaceId]);
  useEffect(()=>{
   let alive=true;
-  closePhoto();setPhotos([]);
+  closePhoto();setPhotos([]);setRemoving(null);
   if(selected&&confirmed)listPhotos(actorId,spaceId,selected).then(p=>{if(alive)setPhotos(p);}).catch(()=>{if(alive)setError(true);});
   return()=>{alive=false;};
  },[actorId,spaceId,selected,confirmed,pendingCount]);
@@ -65,10 +67,11 @@ export function PhotoAlpha({actorId,spaceId,canWrite,items,confirmedIds,pendingC
    {canWrite&&<><Input ref={input} aria-label={t.choose} type="file" accept="image/*" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void pick(f);}}/><p className="text-xs text-ink-muted">{t.add} · JPEG ≤ 512 KiB</p></>}
    <Button variant="ghost" disabled={busy||!confirmed} onClick={()=>void run(async g=>{closePhoto();const rows=await listPhotos(actorId,spaceId,selected);if(generation.current===g)setPhotos(rows);})}>{t.refresh}</Button>
    {!photos.length&&!busy&&!pendingCount&&<p className="text-sm text-ink-muted">{t.empty}</p>}
-   <div className="flex flex-wrap gap-2">{photos.map((p,i)=><button type="button" key={p.id} className="w-24 text-xs space-y-1" disabled={busy} onClick={()=>void run(async g=>{
+   <div className="flex flex-wrap gap-2">{photos.map((p,i)=><div key={p.id} className="space-y-1"><button type="button" className="w-24 text-xs space-y-1" disabled={busy} onClick={()=>void run(async g=>{
     closePhoto();const blob=await downloadPhoto(p.path);if(generation.current!==g)return;
     const next=URL.createObjectURL(blob);activeUrl.current=next;setUrl(next);
-   })}><CloudPhotoSurface path={p.thumbPath??undefined} alt={t.view} className="aspect-square rounded-lg"/><span>{t.view} {i+1}</span></button>)}</div>
+   })}><CloudPhotoSurface path={p.thumbPath??undefined} alt={t.view} className="aspect-square rounded-lg"/><span>{t.view} {i+1}</span></button>{revoke&&canWrite&&p.canRevoke===true&&<Button variant="outline" size="sm" disabled={busy||pendingCount>0||!navigator.onLine} onClick={()=>{closePhoto();setRemoving(p.id);}}>{removeCopy.remove}</Button>}</div>)}</div>
+   {removing&&revoke&&<div role="group" aria-label={removeCopy.remove} className="rounded-lg border border-border-hairline p-3 space-y-2"><p className="text-sm">{removeCopy.warning}</p><Button variant="outline" disabled={busy} onClick={()=>setRemoving(null)}>{removeCopy.cancel}</Button><Button disabled={busy||!canWrite||pendingCount>0||!navigator.onLine||!photos.some(p=>p.id===removing&&p.canRevoke===true)} onClick={()=>void run(async g=>{const id=removing;await revoke(selected,id);if(generation.current!==g)return;setRemoving(null);setPhotos(rows=>rows.filter(p=>p.id!==id));closePhoto();})}>{removeCopy.confirm}</Button></div>}
    {url&&<div className="space-y-2"><img src={url} alt={t.view} className="max-h-72 w-full object-contain rounded-lg" onError={()=>{closePhoto();setError(true);}}/><Button variant="ghost" onClick={closePhoto}>{t.close}</Button></div>}
   </>}
   {busy&&<p role="status" className="text-sm text-ink-muted">{t.preparing}</p>}

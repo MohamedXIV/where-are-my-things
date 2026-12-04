@@ -1,0 +1,3 @@
+# Ready photo revocation UI candidate
+
+Server-derived `canRevoke` capability (no uploader identity exposed), additive optional client field, explicit online confirmation, serialized with workspace replay via Web Locks. Refuses pending workspace commands. After a confirmed revocation removes preview and reloads snapshot/list. Feature gated by VITE_CLOUD_PHOTO_REVOCATION_ALPHA. Real browser fixture uploads JPEG pair, checks viewer read-only, cancellation and confirmed removal. No claim of physical erasure at UI. Pending upload cancellation, interrupted response recovery, cross-device loaded image invalidation and cleanup scheduling remain open. No hosted activation.

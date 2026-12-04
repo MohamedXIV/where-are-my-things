@@ -541,6 +541,24 @@ try{
 
  }
 
+ // Finalized photo removal uses real authenticated bytes and the explicit confirmation UI.
+ const photoId=randomUUID(),jpeg=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAABP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/ALAFCv/Z','base64');
+ const pair=await rpc(owner,'photo_reserve_pair',{...args(owner,space),p_item_id:item,p_photo_id:photoId,p_byte_size:jpeg.length,p_thumb_byte_size:jpeg.length});
+ for(const path of [pair.path,pair.thumbPath]){
+  const response=await fetch(new URL('/storage/v1/object/space-photos/'+path,api),{method:'POST',headers:{apikey:anon,Authorization:'Bearer '+owner.session.access_token,'Content-Type':'image/jpeg','x-upsert':'false'},body:jpeg});assert.ok(response.ok,'Fixture upload '+response.status);await response.arrayBuffer();
+ }
+ assert.equal((await rpc(owner,'photo_finalize',{...args(owner,space),p_photo_id:photoId})).status,'ready');
+ const photoList=u=>rpc(u,'photo_list',{...args(u,space),p_item_id:item});
+ await v.goto(base.origin+'/items/'+item);await v.getByRole('button',{name:'View photo 1',exact:true}).waitFor();
+ assert.equal(await button(v,'Remove photo').count(),0);
+ await restarted.goto(base.origin+'/items/'+item);await button(restarted,'Remove photo').waitFor();
+ await button(restarted,'Remove photo').click();await button(restarted,'Cancel removal').click();
+ assert.equal((await photoList(owner)).length,1,'cancel confirmation does not revoke');
+ await button(restarted,'Remove photo').click();await button(restarted,'Confirm photo removal').click();
+ await restarted.getByText('No photos',{exact:true}).waitFor();assert.equal((await photoList(owner)).length,0);
+ await button(v,'Refresh photos').click();await v.getByText('No photos',{exact:true}).waitFor();
+ await restarted.goto(base.origin+'/locations');await ready(restarted);
+ console.log('PASS: ready photo removal confirmation, viewer denial, server receipt and refreshed list');
  await restarted.setViewportSize({width:390,height:844});
  await restarted.getByRole('button',{name:'التبديل إلى العربية'}).filter({visible:true}).click();
  await restarted.waitForFunction(()=>document.documentElement.dir==='rtl');
