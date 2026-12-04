@@ -354,6 +354,49 @@ try{
  assert.equal(afterContainer.movements.length,beforeContainer.movements.length+1);
  assert.deepEqual(await readWorkspace(originalId),original);
  console.log('PASS: whole-container panel move, cycle destinations hidden, nested breadcrumbs update with unchanged descendants');
+
+ // Bind the already moved box to a portable model and two explicit floor destinations.
+ await page.evaluate(async spaceId=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  try{await new Promise((resolve,reject)=>{
+   const tx=db.transaction('spatialDocuments','readwrite');
+   tx.objectStore('spatialDocuments').add({id:'relocation-layout',spaceId,schemaVersion:1,revision:1,name:'Relocation fixture',rooms:[
+    {id:'room-source',name:'Source',origin:{x:0,z:0},dimensions:{width:4,depth:4,height:3}},
+    {id:'room-target',name:'Target',origin:{x:5,z:0},dimensions:{width:4,depth:4,height:3}}],
+    furniture:[{id:'portable-box',roomId:'room-target',templateId:'box-v1',name:'Fixture box',position:{x:2,y:0,z:2},dimensions:{width:0.5,depth:0.35,height:0.3},yawDegrees:0}],
+    zones:[{id:'box-zone',name:'Inside',kind:'interior',anchor:{kind:'furniture',furnitureId:'portable-box'},position:{x:0,y:0.15,z:0},locationId:'fixture-box'},
+     {id:'source-floor',name:'Source floor',kind:'ground',anchor:{kind:'room',roomId:'room-source'},position:{x:1,y:0,z:1},locationId:'fixture-source'},
+     {id:'target-floor',name:'Target floor',kind:'ground',anchor:{kind:'room',roomId:'room-target'},position:{x:2,y:0,z:2},locationId:'fixture-target'}]});
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+  });}finally{db.close();}
+ },fixtureId);
+ await page.reload();
+ const relocation=page.getByLabel('Relocation container');
+ await relocation.selectOption('fixture-box-item');
+ await page.getByLabel('Relocation destination').selectOption('source-floor');
+ const beforeRelocation=await readWorkspace(fixtureId);
+ await button('Review relocation').click();
+ assert.deepEqual(await readWorkspace(fixtureId),beforeRelocation);
+ await button('Cancel relocation').click();
+ assert.deepEqual(await readWorkspace(fixtureId),beforeRelocation);
+ await button('Review relocation').click();
+ await button('Confirm relocation').click();
+ await page.waitForFunction(async spaceId=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  try{return await new Promise((resolve,reject)=>{const r=db.transaction('spatialDocuments').objectStore('spatialDocuments').get('relocation-layout');r.onsuccess=()=>resolve(r.result?.spaceId===spaceId&&r.result.revision===2);r.onerror=()=>reject(r.error);});}finally{db.close();}
+ },fixtureId);
+ const afterRelocation=await readWorkspace(fixtureId);
+ assert.equal(afterRelocation.nodes.find(n=>n.id==='fixture-box').parentId,'fixture-source');
+ assert.equal(afterRelocation.belongings.find(b=>b.id==='fixture-box-item').allocations[0].nodeId,'fixture-source');
+ const moved=afterRelocation.spatialDocuments[0];
+ assert.equal(moved.furniture[0].roomId,'room-source');
+ assert.deepEqual(moved.furniture[0].position,{x:1,y:0,z:1});
+ assert.deepEqual(moved.zones,beforeRelocation.spatialDocuments[0].zones);
+ for(const id of ['fixture-inner-item','fixture-content'])assert.deepEqual(afterRelocation.belongings.find(b=>b.id===id),beforeRelocation.belongings.find(b=>b.id===id));
+ assert.deepEqual(afterRelocation.nodes.find(n=>n.id==='fixture-inner'),beforeRelocation.nodes.find(n=>n.id==='fixture-inner'));
+ assert.equal(afterRelocation.movements.length,beforeRelocation.movements.length+1);
+ console.log('PASS: atomic local relocation changes physical container and model together; preserves descendant records and bindings');
+
  await page.locator('#desktop-space-select').selectOption(originalId);
  await page.goto(base+'/locations');
  await page.setViewportSize({width:390,height:844});

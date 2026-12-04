@@ -1,3 +1,4 @@
+import {planContainerRelocation,relocationOptions} from '../spatialContainerRelocation';
 import {createCoalescedRefresh} from '../coalescedRefresh';
 import {containerIdentity,containerDestinationAllowed} from '../containerTransfer';
 import {compartmentReveal,resolveCompartmentZone} from '../compartmentReveal';
@@ -1368,4 +1369,36 @@ test('Babylon scene ray picks an authorized marker at its real projected screen 
   }
   result.scene.dispose();
  }finally{engine.dispose();}
+});
+
+
+test('spatial container relocation validates exact versions, portable model and every linked zone',()=>{
+ const nodes=[makeNode({id:'source',name:'Source'}),makeNode({id:'dest',name:'Destination'}),makeNode({id:'box',name:'Box',kind:'container',parentId:'source'}),makeNode({id:'child',name:'Nested child',kind:'container',parentId:'box'})];
+ const item:Belonging={id:'box-item',spaceId:'space-1',name:'Box',category:'other',tags:[],trackingMode:'individual',totalQuantity:1,isContainer:true,containerNodeId:'box',photos:[],allocations:[{id:'alloc',nodeId:'source',state:'stored',quantity:1}],version:1,createdAt:now,updatedAt:now};
+ const model=localInventoryReadModel('space-1',[item],nodes);
+ const doc:SpatialDocument={schemaVersion:1,id:'layout',spaceId:'space-1',revision:1,name:'Layout',rooms:[
+  {id:'a',name:'A',origin:{x:0,z:0},dimensions:{width:4,depth:4,height:3}},
+  {id:'b',name:'B',origin:{x:5,z:0},dimensions:{width:4,depth:4,height:3}}
+ ],furniture:[{id:'portable',roomId:'a',templateId:'box-v1',name:'Box',position:{x:1,y:0,z:1},dimensions:{width:0.5,depth:0.35,height:0.3},yawDegrees:30}],zones:[
+  {id:'inside',name:'Inside',kind:'interior',anchor:{kind:'furniture',furnitureId:'portable'},position:{x:0,y:0.15,z:0},locationId:'box'},
+  {id:'floor',name:'Floor',kind:'ground',anchor:{kind:'room',roomId:'b'},position:{x:2,y:0,z:2},locationId:'dest'}
+ ]};
+ const request=relocationOptions(model,doc)[0].destinations[0].request;
+ const before=JSON.stringify(doc);
+ const planned=planContainerRelocation(model,doc,request);
+ assert.equal(planned.destinationId,'dest');
+ assert.equal(planned.document.revision,2);
+ assert.deepEqual(planned.document.furniture[0],{...doc.furniture[0],roomId:'b',position:{x:2,y:0,z:2}});
+ assert.deepEqual(planned.document.zones,doc.zones);
+ assert.equal(JSON.stringify(doc),before);
+ for(const invalid of [{...request,itemVersion:2},{...request,nodeVersion:2},{...request,allocationId:'wrong'},{...request,revision:0},{...request,documentId:'foreign'}])assert.throws(()=>planContainerRelocation(model,doc,invalid));
+ const changedFloor=(change:Partial<SpatialDocument['zones'][number]>)=>({...doc,zones:doc.zones.map(z=>z.id==='floor'?{...z,...change}:z)});
+ assert.throws(()=>planContainerRelocation(model,changedFloor({locationId:'child'}),request));
+ assert.throws(()=>planContainerRelocation(model,changedFloor({position:{x:0,y:0,z:0}}),request),/bounds/);
+ assert.throws(()=>planContainerRelocation(model,changedFloor({position:{x:2,y:1,z:2}}),request));
+ assert.throws(()=>planContainerRelocation(model,{...doc,zones:[...doc.zones,{...doc.zones[1],id:'stray',locationId:'child'}]},request));
+ assert.throws(()=>planContainerRelocation(model,{...doc,zones:[...doc.zones,{...doc.zones[0],id:'unrelated',locationId:'source'}]},request));
+ assert.throws(()=>planContainerRelocation(model,{...doc,zones:[...doc.zones,{...doc.zones[1],id:'duplicate-floor'}]},request),/Ambiguous/);
+ assert.throws(()=>planContainerRelocation(model,{...doc,furniture:[{...doc.furniture[0],templateId:'wardrobe-v1'}]},request));
+ assert.equal(relocationOptions(localInventoryReadModel('space-1',[{...item,version:2}],nodes),doc)[0].destinations[0].request.itemVersion,2);
 });
