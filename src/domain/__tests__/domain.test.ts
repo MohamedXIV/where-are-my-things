@@ -14,7 +14,7 @@ import { APARTMENT_FOCUS, spatialFocusSlice, resolveSpatialFocus } from '../spat
 import { projectSpatialView } from '../spatialRoomProjection';
 import { createBabylonSpatialScene } from '../../components/spatial/babylonRoomScene';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Vector3, Matrix } from '@babylonjs/core/Maths/math.vector';
 import { projectSpatialRoom, babylonYawRadians } from '../spatialRoomProjection';
 import { createBabylonRoomScene } from '../../components/spatial/babylonRoomScene';
 import { FURNITURE_CATALOG, furnitureTemplate, furnitureParts, effectiveFurnitureTemplate, furniturePartColor } from '../furnitureCatalog';
@@ -1346,4 +1346,26 @@ test('cloud container commands are server-confirmed queue barriers with no fabri
  assert.throws(()=>assertEnqueueBatch([move],[cloudItem]),/empty workspace queue/);
  assert.throws(()=>assertEnqueueBatch([],[create,move]),/empty workspace queue/);
  assert.doesNotThrow(()=>assertEnqueueBatch([{...cloudItem,spaceId:'foreign'}],[create]));
+});
+
+test('Babylon scene ray picks an authorized marker at its real projected screen location',()=>{
+ const base=spatialFixture();
+ const doc:SpatialDocument={...base,furniture:[],zones:[
+  {id:'allowed-marker',name:'Allowed',kind:'ground',anchor:{kind:'room',roomId:'room'},position:{x:1,y:0.2,z:1},locationId:'drawer'},
+  {id:'denied-marker',name:'Denied',kind:'ground',anchor:{kind:'room',roomId:'room'},position:{x:3,y:0.2,z:2},locationId:'other'},
+ ]};
+ const engine=new NullEngine({renderWidth:800,renderHeight:600,textureSize:512,deterministicLockstep:false,lockstepMaxSteps:4});
+ try{
+  const result=createBabylonSpatialScene(engine,projectSpatialView(doc,{kind:'room',roomId:'room'})!,new Set(['drawer']));
+  result.camera.beta=0.12;result.scene.render();
+  const viewport=result.camera.viewport.toGlobal(engine.getRenderWidth(),engine.getRenderHeight());
+  for(const id of ['allowed-marker','denied-marker']){
+   const mesh=result.scene.getMeshById('zone:'+id)!;
+   const point=Vector3.Project(mesh.position,Matrix.Identity(),result.scene.getTransformMatrix(),viewport);
+   const hit=result.scene.pick(point.x,point.y,m=>result.markerLocations.has(m.id));
+   if(id==='allowed-marker'){assert.equal(hit?.hit,true);assert.equal(hit?.pickedMesh?.id,mesh.id);}
+   else assert.equal(hit?.hit,false);
+  }
+  result.scene.dispose();
+ }finally{engine.dispose();}
 });

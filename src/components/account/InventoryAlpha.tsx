@@ -125,10 +125,10 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  const item=snap?.items.find(i=>i.id===moveId);
  const moveDestinations=useMemo(()=>snap?.nodes.filter(n=>!snap.trips?.some(trip=>trip.bags.some(b=>b.nodeId===n.id)))??[],[snap]);
  const panelPolicy=useMemo(()=>({
-  allowContainers:containersEnabled&&!!snap?.trips&&snap.trips.length===0&&pending.length===0,
+  allowContainers:canWrite&&containersEnabled&&!!snap?.trips&&snap.trips.length===0&&pending.length===0,
   blockedNodeIds:new Set(snap?.trips?.flatMap(trip=>trip.bags.map(b=>b.nodeId))??[]),
   blockedItemIds:new Set(snap?.trips?.flatMap(trip=>trip.entries.filter(e=>e.state==='packed'&&e.itemId).map(e=>e.itemId!))??[]),
- }),[snap,containersEnabled,pending.length]);
+ }),[snap,canWrite,containersEnabled,pending.length]);
  const canMove=!!item&&!item.isContainer&&!snap?.trips?.some(trip=>trip.entries.some(e=>e.itemId===item.id&&e.state==='packed'));
  async function writeMove(request:MoveRequest){
   if(!canMove||item?.id!==request.itemId)throw new Error('Move unavailable; refresh first');
@@ -220,7 +220,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
      </div></div>}
     {spatial.archives.length>0&&<Button type="button" size="sm" variant="outline" onClick={()=>exportSpatialDrafts(spatial.archives)}>{spatialMessage.downloadArchive} ({spatial.archives.length})</Button>}
     <SpatialWorkspace key={readModel.scope} mode="cloud" model={readModel} document={spatial.document} ready={spatial.loaded} loadError={spatial.status==='error'||spatial.status==='denied'} canEdit={canWrite&&spatial.loaded&&spatial.status!=='denied'} writeBlocked={spatialWriteBlocked} save={spatial.save} searchRequest={searchRequest} searchRequestKey={route.key} transfer={{policy:containerPolicy,disabled:disabled||!snap.trips,write:writePanelMove}} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>
-   </div>:<LocationInventoryPanels key={readModel.scope} model={readModel} transfer={{policy:panelPolicy,disabled:disabled||!snap.trips,write:writePanelMove}} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>)} 
+   </div>:<LocationInventoryPanels key={readModel.scope} model={readModel} transfer={{policy:{...panelPolicy,allowContainers:false},disabled:disabled||!snap.trips,write:writePanelMove}} renderPhoto={(item,name)=><CloudPhotoSurface {...photoPreview(item.id)} alt={name} category={item.category} className="w-full h-full rounded-lg"/>}/>)} 
    {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
    {page==='trips'&&<TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />}
    {page==='capture'&&canWrite&&<CloudCaptureForm nodes={moveDestinations} disabled={disabled} write={capture}/>}
