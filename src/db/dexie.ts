@@ -1053,7 +1053,7 @@ export async function moveNodeContainer(input: {
   if(!node||node.deletedAt||input.expectedSpaceId!==undefined&&node.spaceId!==input.expectedSpaceId||input.expectedVersion!==undefined&&node.version!==input.expectedVersion)throw Error('Location changed');
   if(node.parentId===input.newParentId)return;
   const model=localInventoryReadModel(node.spaceId,await db.belongings.where('spaceId').equals(node.spaceId).toArray(),await db.nodes.where('spaceId').equals(node.spaceId).toArray());
-  if(input.newParentId!==null&&!model.nodesMap.has(input.newParentId)||wouldCreateCycle(node.id,input.newParentId,model.nodesMap))throw Error('Invalid destination or circular hierarchy');
+  if(input.newParentId!==null&&!model.nodesMap.has(input.newParentId)||wouldCreateCycle(node.id,input.newParentId,new Map(model.nodesMap)))throw Error('Invalid destination or circular hierarchy');
   const linked=model.items.filter(b=>b.containerNodeId===node.id);
   if(linked.length!==0||node.kind==='container'){
    if(linked.length!==1||!linked[0].isContainer)throw Error('Container identity unavailable');

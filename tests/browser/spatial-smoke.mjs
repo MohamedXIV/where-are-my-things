@@ -544,6 +544,29 @@ try{
  assert.deepEqual(afterTravelMove.trips,unpacked.trips);
  assert.deepEqual(afterTravelMove.belongings.find(b=>b.id==='fixture-content'),unpacked.belongings.find(b=>b.id==='fixture-content'));
  console.log('PASS: unrelated panel movement in trip workspace, linked items and return locations protected');
+ // Direct item detail path must not bypass the scoped trip policy.
+ await page.goto(base+'/items/fixture-content');
+ await button('Move').click();
+ await page.locator('#move-destination').selectOption('fixture-target');
+ const beforeLegacy=await readWorkspace(fixtureId);
+ await button('Confirm move').click();
+ await page.getByRole('alert').filter({hasText:'Use the existing packing workflow'}).waitFor();
+ assert.deepEqual(await readWorkspace(fixtureId),beforeLegacy,'legacy dialog rejection is write-free');
+ await button('Cancel').click();
+ // Unrelated item detail move remains available.
+ await page.goto(base+'/items/trip-unrelated-item');
+ await button('Move').click();
+ await page.locator('#move-destination').selectOption('fixture-source');
+ await button('Confirm move').click();
+ await page.waitForFunction(async()=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  try{return await new Promise((resolve,reject)=>{const r=db.transaction('belongings').objectStore('belongings').get('trip-unrelated-item');r.onsuccess=()=>resolve(r.result?.allocations[0].nodeId==='fixture-source');r.onerror=()=>reject(r.error);});}finally{db.close();}
+ });
+ const afterLegacy=await readWorkspace(fixtureId);
+ assert.deepEqual(afterLegacy.trips,beforeLegacy.trips);
+ assert.deepEqual(afterLegacy.belongings.find(b=>b.id==='fixture-content'),beforeLegacy.belongings.find(b=>b.id==='fixture-content'));
+ console.log('PASS: legacy item dialog rejects trip-linked movement without writes and permits unrelated movement');
+
 
 
 
