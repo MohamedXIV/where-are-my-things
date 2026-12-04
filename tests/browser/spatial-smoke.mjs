@@ -81,7 +81,7 @@ try{
  assert.ok(Math.abs(doc.furniture[0].dimensions.width-0.5)<1e-9);
  assert.equal(doc.zones.find(z=>z.id===zone.id).locationId,'node-bedside-d1');
  console.log('PASS: graphical edit and two-tab stale draft protection');
- await page.getByLabel('Room',{exact:true}).selectOption(doc.rooms[0].id);
+ await page.locator('section').filter({has:page.getByRole('heading',{name:'Spatial layout (local)',exact:true})}).getByLabel('Room',{exact:true}).selectOption(doc.rooms[0].id);
  await button('3D').click();
  await page.getByLabel('3D furniture selection').selectOption(furniture.id);
  await page.locator('canvas[data-render-state="ready"][data-gizmo="move"]').waitFor();
