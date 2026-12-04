@@ -11,6 +11,7 @@ import { spatialZoneLabel } from '../../domain/spatialLabels';
 import { spatialGeometryIndex } from '../../domain/spatialGeometry';
 import { projectSpatialView } from '../../domain/spatialRoomProjection';
 import type { SpatialDocument } from '../../domain/spatialDocument';
+import type {CompartmentReveal} from '../../domain/compartmentReveal';
 import { createBabylonSpatialScene } from './babylonRoomScene';
 import { Button } from '../ui/button';
 
@@ -21,6 +22,8 @@ interface Props{
  spaceId:string;
  allowedLocations:ReadonlySet<string>;
  openLocation:(id:string)=>void;
+ onZoneSelected?:(zoneId:string,nodeId:string)=>void;
+ compartment?:CompartmentReveal|null;
  language:'en'|'ar';
  interactive:boolean;
  highlightZoneId?:string|null;
@@ -28,7 +31,7 @@ interface Props{
  registerDropPicker?:(picker:((canvas:HTMLCanvasElement,x:number,y:number)=>string|null)|null)=>void;
  edit?:{blocked:boolean;save:(next:SpatialDocument,expected:number)=>Promise<void>};
 }
-export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowedLocations,openLocation,language,interactive,onFallback,highlightZoneId,edit,registerDropPicker}:Props){
+export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowedLocations,openLocation,language,interactive,onFallback,highlightZoneId,edit,registerDropPicker,onZoneSelected,compartment}:Props){
  const [selected,setSelected]=useState('');
  const [tool,setTool]=useState<'move'|'rotate'>('move');
  const [snap,setSnap]=useState(true);
@@ -47,8 +50,11 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
  const topCamera=useRef<(()=>void)|null>(null);
  const [powerSaving,setPowerSaving]=useState(true);
  const renderPolicy=useRef(powerSaving);renderPolicy.current=powerSaving;
- const latest=useRef({openLocation,interactive,allowedLocations,onFocus});
- latest.current={openLocation,interactive,allowedLocations,onFocus};
+ const latest=useRef({openLocation,interactive,allowedLocations,onFocus,onZoneSelected});
+ latest.current={openLocation,interactive,allowedLocations,onFocus,onZoneSelected};
+ const revealLatest=useRef(compartment);revealLatest.current=compartment;
+ const applyReveal=useRef<((value:CompartmentReveal|null)=>boolean)|null>(null);
+ useEffect(()=>{applyReveal.current?.(interactive?compartment??null:null);},[compartment,interactive]);
  const [failed,setFailed]=useState(false);
  const projection=useMemo(()=>doc.spaceId===spaceId?projectSpatialView(doc,focus):null,[doc,focus,spaceId]);
  const zoneLabels=useMemo(()=>{const index=spatialGeometryIndex(doc);return new Map(doc.zones.map(z=>[z.id,spatialZoneLabel(doc,z,language,index)]));},[doc,language]);
@@ -81,6 +87,8 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
    engine.setHardwareScalingLevel(Math.max(1,window.devicePixelRatio/1.5));
    const result=createBabylonSpatialScene(engine,projection,latest.current.allowedLocations,canvas,highlightZoneId);
    scene=result.scene;
+   applyReveal.current=result.setCompartmentReveal;
+   result.setCompartmentReveal(latest.current.interactive?revealLatest.current??null:null);
    scene.skipPointerMovePicking=true;
    const camera=result.camera;
    const initial={alpha:camera.alpha,beta:camera.beta,radius:camera.radius,target:camera.target.clone()};
@@ -96,7 +104,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
     if(info.type!==PointerEventTypes.POINTERTAP||!latest.current.interactive)return;
     const mesh=info.pickInfo?.pickedMesh;
     const location=mesh&&result.markerLocations.get(mesh.id);
-    if(location&&latest.current.allowedLocations.has(location)){latest.current.openLocation(location);return;}
+    if(location&&latest.current.allowedLocations.has(location)){latest.current.onZoneSelected?.(mesh!.id.slice('zone:'.length),location);latest.current.openLocation(location);return;}
     if(!mesh)return;
     const roomId=result.roomMeshes.get(mesh.id),furnitureId=result.furnitureMeshes.get(mesh.id);
     if(roomId)latest.current.onFocus({kind:'room',roomId});
@@ -171,7 +179,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
    active=false;
    registerDropPicker?.(null);
    delete canvas.dataset.gizmo;
-   applyPreview.current=null;
+   applyPreview.current=null;applyReveal.current=null;
    resetCamera.current=null;orbitCamera.current=null;topCamera.current=null;intersection?.disconnect();observer?.disconnect();window.removeEventListener('resize',resize);
    if(cancelGesture)canvas.removeEventListener('pointercancel',cancelGesture);
    gizmos?.dispose();engine?.stopRenderLoop();scene?.dispose();engine?.dispose();
@@ -226,7 +234,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
    {failed&&<div className="absolute inset-0 grid place-content-center p-3 gap-2"><p role="alert">{t.failed}</p><Button type="button" onClick={onFallback}>{t.back}</Button></div>}
   </div>
   {interactive&&<div className="shrink-0 max-h-28 overflow-auto p-2 flex flex-wrap gap-1" aria-label={t.zones}>
-   {projection.zones.map(zone=>zone.locationId&&allowedLocations.has(zone.locationId)&&<Button key={zone.id} data-spatial-drop-zone={zone.id} type="button" size="sm" variant={zone.id===highlightZoneId?"primary":"outline"} onClick={()=>openLocation(zone.locationId!)}>{zoneLabels.get(zone.id)??zone.name}</Button>)}
+   {projection.zones.map(zone=>zone.locationId&&allowedLocations.has(zone.locationId)&&<Button key={zone.id} data-spatial-drop-zone={zone.id} type="button" size="sm" variant={zone.id===highlightZoneId?"primary":"outline"} onClick={()=>{onZoneSelected?.(zone.id,zone.locationId!);openLocation(zone.locationId!);}}>{zoneLabels.get(zone.id)??zone.name}</Button>)}
   </div>}
  </div>;
 }
