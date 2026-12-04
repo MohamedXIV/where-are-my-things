@@ -23,3 +23,11 @@ Authority: APPROVED_PRODUCT_VISION.md, especially sections 7–18, and ROADMAP.m
 5. Track hosted integration and public-release blockers separately. Google OAuth was deferred; do not configure it or create hosted fixtures without approval. Security and encryption decisions must be resolved before real household data/public beta.
 
 No item is marked complete solely because a component exists. Update this checklist with precise PR/CI and test evidence, distinguish automated vs physical/hosted verification, and preserve any scope changes explicitly. No paid purchases, production deployment, Gemini or encryption migrations.
+
+## Evidence update — 2026-12-04
+
+- #83 merged: atomic local packing, CI #47386191877; #84 merged: native pointer move gizmo and real packing/unpacking, CI #47387412627.
+- #85 merged: atomic cloud spatial relocation (29 authenticated relocation checks and offline browser confirmation), CI #47392280316.
+- #86 merged: scoped local panel travel protections, CI #47391202222; #87 merged: scoped local spatial relocation, CI #47395409916; #88 merged: ordinary legacy movement boundary, CI #47403472147.
+- #89 merged: canonical cloud trip-scoped movement migration and flagged UI, CI #47409094736 (67 container/relocation HTTP checks, browser unrelated transfer and protected ancestor). Hosted activation remains gated; container creation during a trip still conservatively blocked.
+- Android debug build candidate: see ANDROID_VERIFICATION.md. No physical-device evidence yet. Remaining original scope includes cloud deletion/reusable bag and photo lifecycle, capture/lending/quantity, offline cross-tab/device checks and PWA install/update. Security and hosted rollout remain independent gates.

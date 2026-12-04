@@ -6,12 +6,14 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const nativeAndroid = process.env.APP_NATIVE_ANDROID === 'true';
   return {
     build: { manifest: true },
     plugins: [
       react(),
       tailwindcss(),
-      VitePWA({
+      // Native Capacitor packages the web assets itself; do not register a web PWA worker in its WebView.
+      ...(!nativeAndroid ? [VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
@@ -86,7 +88,7 @@ export default defineConfig(() => {
           enabled: true,
           type: 'module',
         },
-      }),
+      })] : []),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." still resolve in production builds.
       {
