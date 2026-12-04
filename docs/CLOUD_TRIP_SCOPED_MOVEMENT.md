@@ -1,0 +1,3 @@
+# Cloud trip-scoped movement — disposable candidate
+
+Replace blanket trip gating for existing container movement/relocation with a private reference-aware check under the existing workspace advisory lock. Protect trip references, bag descendants, previous locations, linked allocations and ancestor containers. Ordinary moves receive the same conservative guard; exact receipts still replay. Creation remains blanket-gated and cloud UI is unchanged. Candidate is applied only through a CLI-generated migration in disposable CI; no hosted changes. HTTP checks exercise unrelated container movement and protected ancestor relocation. Missing references fail closed; additional parity/race tests and cycle audit remain pending.
