@@ -1,4 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { GizmoManager } from '@babylonjs/core/Gizmos/gizmoManager';
+import { createFurniturePreview } from './babylonFurnitureTransform';
+import { editFurnitureTransform } from '../../domain/spatialDocument';
+import { MANIPULATION, translateFurniture, rotateFurniture, type FurnitureTransform } from '../../domain/spatialManipulation';
+import { Select } from '../ui/input';
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents';
 import { type SpatialFocus } from '../../domain/spatialFocus';
@@ -21,8 +26,21 @@ interface Props{
  highlightZoneId?:string|null;
  onFallback:()=>void;
  registerDropPicker?:(picker:((canvas:HTMLCanvasElement,x:number,y:number)=>string|null)|null)=>void;
+ edit?:{blocked:boolean;save:(next:SpatialDocument,expected:number)=>Promise<void>};
 }
-export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowedLocations,openLocation,language,interactive,onFallback,highlightZoneId,registerDropPicker}:Props){
+export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowedLocations,openLocation,language,interactive,onFallback,highlightZoneId,edit,registerDropPicker}:Props){
+ const [selected,setSelected]=useState('');
+ const [tool,setTool]=useState<'move'|'rotate'>('move');
+ const [snap,setSnap]=useState(true);
+ const [draft,setDraft]=useState<{id:string;revision:number;transform:FurnitureTransform}|null>(null);
+ const draftRef=useRef(draft);draftRef.current=draft;
+ const [dragging,setDragging]=useState(false);
+ useEffect(()=>{setDragging(false);},[doc.revision,focus,edit?.blocked,edit===undefined]);
+ const [saving,setSaving]=useState(false);
+ const saveLock=useRef(false);
+ const [editError,setEditError]=useState(false);
+ const [resetEpoch,setResetEpoch]=useState(0);
+ const applyPreview=useRef<((transform:FurnitureTransform)=>void)|null>(null);
  const canvasRef=useRef<HTMLCanvasElement>(null);
  const resetCamera=useRef<(()=>void)|null>(null);
  const [powerSaving,setPowerSaving]=useState(true);
@@ -32,11 +50,18 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
  const [failed,setFailed]=useState(false);
  const projection=useMemo(()=>doc.spaceId===spaceId?projectSpatialView(doc,focus):null,[doc,focus,spaceId]);
  const zoneLabels=useMemo(()=>{const index=spatialGeometryIndex(doc);return new Map(doc.zones.map(z=>[z.id,spatialZoneLabel(doc,z,language,index)]));},[doc,language]);
+ const editItems=useMemo(()=>doc.furniture.filter(f=>projection?.parts.some(p=>p.furnitureId===f.id)),[doc,projection]);
+ const editId=edit&&editItems.some(f=>f.id===selected)?selected:'';
+ const stale=!!draft&&(draft.revision!==doc.revision||draft.id!==editId);
+ const editBlocked=!edit||edit.blocked||stale||saving;
+ const editLatest=useRef({blocked:editBlocked,snap});editLatest.current={blocked:editBlocked,snap};
  const allowedKey=JSON.stringify(projection?.zones.map(z=>z.locationId!==null&&allowedLocations.has(z.locationId))??[]);
  const t=language==='ar'?{title:'العرض ثلاثي الأبعاد',help:'اسحب لتدوير الكاميرا، وقرّب أو بعّد بعجلة الفأرة أو بإصبعين.',failed:'تعذّر تشغيل العرض ثلاثي الأبعاد على هذا الجهاز.',large:'هذا العرض يتجاوز حدود العرض ثلاثي الأبعاد الحالية.',back:'العودة إلى 2D',empty:'اختر غرفة',zones:'مناطق التخزين المرتبطة'}:{title:'3D workspace',help:'Drag to orbit; use the wheel or pinch to zoom.',failed:'3D could not start on this device.',large:'This view exceeds the current 3D rendering budget.',back:'Return to 2D',empty:'Choose a room',zones:'Linked storage zones'};
  useEffect(()=>{
   const canvas=canvasRef.current;
   if(!canvas||!projection||projection.overBudget)return;
+  let gizmos:GizmoManager|undefined;
+  let cancelGesture:(()=>void)|undefined;
   let engine:Engine|undefined;
   let scene:ReturnType<typeof createBabylonSpatialScene>['scene']|undefined;
   let observer:ResizeObserver|undefined;
@@ -50,7 +75,7 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
   try{
    setFailed(false);
    if(!Engine.isSupported())throw new Error('WebGL unavailable');
-   engine=new Engine(canvas,true,{preserveDrawingBuffer:false,stencil:false,loseContextOnDispose:true},false);
+   engine=new Engine(canvas,true,{preserveDrawingBuffer:false,stencil:false,loseContextOnDispose:false},false);
    engine.setHardwareScalingLevel(Math.max(1,window.devicePixelRatio/1.5));
    const result=createBabylonSpatialScene(engine,projection,latest.current.allowedLocations,canvas,highlightZoneId);
    scene=result.scene;
@@ -72,6 +97,47 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
     if(roomId)latest.current.onFocus({kind:'room',roomId});
     else if(furnitureId)latest.current.onFocus({kind:'object',furnitureId});
    });
+   if(editId&&!editBlocked){
+    const preview=createFurniturePreview(scene,projection,doc,editId);
+    if(preview){
+     const existing=draftRef.current;
+     if(existing?.id===editId&&existing.revision===doc.revision)preview.apply(existing.transform);
+     gizmos=new GizmoManager(scene);
+     gizmos.usePointerToAttachGizmos=false;
+     gizmos.clearGizmoOnEmptyPointerEvent=false;
+     gizmos.positionGizmoEnabled=tool==='move';
+     gizmos.rotationGizmoEnabled=tool==='rotate';
+     const pos=gizmos.gizmos.positionGizmo,rot=gizmos.gizmos.rotationGizmo;
+     if(pos){
+      pos.updateGizmoRotationToMatchAttachedMesh=false;
+      pos.yGizmo.isEnabled=false;
+      pos.xPlaneGizmo.isEnabled=false;pos.yPlaneGizmo.isEnabled=false;pos.zPlaneGizmo.isEnabled=false;
+     }
+     if(rot){rot.xGizmo.isEnabled=false;rot.zGizmo.isEnabled=false;}
+     gizmos.attachToNode(preview.root);
+     applyPreview.current=preview.apply;
+     canvas.dataset.gizmo=tool;
+     let cancelled=false;
+     const start=()=>{cancelled=false;setDragging(true);};
+     const end=()=>{
+      if(!active)return;
+      setDragging(false);
+      if(cancelled||editLatest.current.blocked)return;
+      try{
+       const raw=preview.read(editLatest.current.snap);
+       const item=doc.furniture.find(f=>f.id===editId)!;
+       const previous=draftRef.current?.revision===doc.revision&&draftRef.current.id===editId?draftRef.current.transform:item;
+       const transform:FurnitureTransform=tool==='move'?{position:raw.position,dimensions:previous.dimensions,yawDegrees:previous.yawDegrees}:{position:previous.position,dimensions:previous.dimensions,yawDegrees:raw.yawDegrees};
+       preview.apply(transform);
+       const next={id:editId,revision:doc.revision,transform};draftRef.current=next;setDraft(next);setEditError(false);
+      }catch{setEditError(true);setResetEpoch(v=>v+1);}
+     };
+     pos?.onDragStartObservable.add(start);pos?.onDragEndObservable.add(end);
+     rot?.onDragStartObservable.add(start);rot?.onDragEndObservable.add(end);
+     cancelGesture=()=>{cancelled=true;setDragging(false);setResetEpoch(v=>v+1);};
+     canvas.addEventListener('pointercancel',cancelGesture);
+    }
+   }
    registerDropPicker?.((target,x,y)=>{
     if(!active||target!==canvas||canvas.dataset.renderState!=='ready'||!latest.current.interactive)return null;
     const rect=canvas.getBoundingClientRect();
@@ -92,17 +158,36 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
     const now=performance.now();
     if(renderPolicy.current&&now-lastFrame<1000/30)return;
     lastFrame=now;
-    try{scene?.render();if(canvas.dataset.renderState!=='ready')canvas.dataset.renderState='ready';}catch{fail();}
+    try{scene?.render();if(canvas.dataset.renderState!=='ready')canvas.dataset.renderState='ready';}catch(error){console.warn('Spatial 3D render failed',error);fail();}
    });
    resize();
-  }catch{fail();}
+  }catch(error){console.warn('Spatial 3D initialization failed',error);fail();}
   return ()=>{
    active=false;
    registerDropPicker?.(null);
+   delete canvas.dataset.gizmo;
+   applyPreview.current=null;
    resetCamera.current=null;intersection?.disconnect();observer?.disconnect();window.removeEventListener('resize',resize);
-   engine?.stopRenderLoop();scene?.dispose();engine?.dispose();
+   if(cancelGesture)canvas.removeEventListener('pointercancel',cancelGesture);
+   gizmos?.dispose();engine?.stopRenderLoop();scene?.dispose();engine?.dispose();
   };
- },[projection,allowedKey,highlightZoneId,registerDropPicker]);
+ },[projection,allowedKey,highlightZoneId,editId,tool,editBlocked,resetEpoch,registerDropPicker]);
+ function nudge(axis:'x'|'z'|'yaw',sign:number){
+  if(editBlocked||dragging||!editId||!applyPreview.current)return;
+  const item=doc.furniture.find(f=>f.id===editId);if(!item)return;
+  const base=draftRef.current?.revision===doc.revision&&draftRef.current.id===editId?draftRef.current.transform:item;
+  const transform=axis==='yaw'?rotateFurniture(base,sign*MANIPULATION.rotationStep):translateFurniture(base,{x:axis==='x'?sign*MANIPULATION.step:0,z:axis==='z'?sign*MANIPULATION.step:0},false);
+  applyPreview.current(transform);
+  const next={id:editId,revision:doc.revision,transform};draftRef.current=next;setDraft(next);setEditError(false);
+ }
+ async function saveDraft(){
+  if(!draft||!edit||editBlocked||dragging||saveLock.current)return;
+  saveLock.current=true;setSaving(true);setEditError(false);
+  try{await edit.save(editFurnitureTransform(doc,draft.revision,draft.id,draft.transform),draft.revision);draftRef.current=null;setDraft(null);setResetEpoch(v=>v+1);}
+  catch{setEditError(true);}
+  finally{saveLock.current=false;setSaving(false);}
+ }
+ const editCopy=language==='ar'?{select:'أثاث للتعديل',choose:'اختر قطعة',move:'تحريك',rotate:'دوران',snap:'محاذاة الشبكة',save:'حفظ تعديل 3D',discard:'إلغاء تعديل 3D',stale:'تغير المخطط. ألغِ المعاينة القديمة.',error:'تعذر حفظ التعديل.',hint:'اسحب مقابض التحريك أو الدوران ثم احفظ.'}:{select:'3D furniture selection',choose:'Choose furniture',move:'Move gizmo',rotate:'Rotate gizmo',snap:'Snap 5 cm / 15°',save:'Save 3D edit',discard:'Discard 3D edit',stale:'Layout changed. Discard the old preview.',error:'Could not save 3D edit.',hint:'Drag a move or rotation handle, then save.'};
  if(!projection)return <div className="p-4 text-sm text-ink-muted">{t.empty}</div>;
  if(projection.overBudget)return <div className="p-4 space-y-2"><p role="alert">{t.large}</p><Button type="button" onClick={onFallback}>{t.back}</Button></div>;
  return <div className="h-full min-h-[320px] flex flex-col rounded-xl bg-canvas overflow-hidden">
@@ -113,6 +198,20 @@ export default function SpatialRoom3D({document:doc,focus,onFocus,spaceId,allowe
     <Button type="button" size="sm" variant="outline" disabled={failed} onClick={()=>resetCamera.current?.()}>{language==='ar'?'إعادة ضبط الكاميرا':'Reset camera'}</Button>
     <label className="text-xs flex gap-1 items-center"><input type="checkbox" checked={powerSaving} onChange={e=>setPowerSaving(e.target.checked)}/>{language==='ar'?'تقليل معدل الرسم':'Limit rendering to ~30 FPS'}</label>
    </div>
+   {edit&&<div className="space-y-1 pt-2">
+    <Select aria-label={editCopy.select} value={editId} disabled={!!draft||dragging||saving||edit.blocked} onChange={e=>setSelected(e.target.value)}><option value="">{editCopy.choose}</option>{editItems.map(f=><option key={f.id} value={f.id}>{language==='ar'?f.nameAr||f.name:f.name}</option>)}</Select>
+    <div className="flex flex-wrap items-center gap-1">
+     <Button type="button" size="sm" variant={tool==='move'?'primary':'outline'} disabled={!editId||dragging||editBlocked} onClick={()=>setTool('move')}>{editCopy.move}</Button>
+     <Button type="button" size="sm" variant={tool==='rotate'?'primary':'outline'} disabled={!editId||dragging||editBlocked} onClick={()=>setTool('rotate')}>{editCopy.rotate}</Button>
+     <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={snap} disabled={dragging||editBlocked} onChange={e=>setSnap(e.target.checked)}/>{editCopy.snap}</label>
+     {draft&&<><Button type="button" size="sm" disabled={editBlocked||dragging} onClick={()=>void saveDraft()}>{editCopy.save}</Button><Button type="button" size="sm" variant="outline" disabled={saving||dragging} onClick={()=>{draftRef.current=null;setDraft(null);setResetEpoch(v=>v+1);setEditError(false);}}>{editCopy.discard}</Button></>}
+    </div>
+    <div className="flex flex-wrap gap-1" aria-label={language==='ar'?'تعديل بخطوات':'Step adjustments'}>
+     {(['x','z','yaw'] as const).flatMap(axis=>[-1,1].map(sign=><Button key={axis+sign} type="button" size="sm" variant="outline" disabled={!editId||dragging||editBlocked||failed} onClick={()=>nudge(axis,sign)}>{axis==='yaw'?(language==='ar'?'دوران':'Turn')+' '+(sign>0?'+':'−')+'15°':(language==='ar'?'تحريك':'Move')+' '+(sign>0?'+':'−')+axis.toUpperCase()}</Button>))}
+    </div>
+    <p className="text-xs text-ink-muted">{editCopy.hint}</p>
+    {(stale||editError)&&<p role="alert" className="text-xs text-red-600">{stale?editCopy.stale:editCopy.error}</p>}
+   </div>}
   </div>
   <div className="relative flex-1 min-h-[240px]">
    <canvas ref={canvasRef} aria-label={t.title} className="absolute inset-0 w-full h-full touch-none outline-none" style={{visibility:failed?'hidden':'visible'}}/>

@@ -1,4 +1,5 @@
 import {worldStorageTargets,resolveWorldStorageTarget,worldTransferStillValid} from '../spatialTransfer';
+import {createFurniturePreview} from '../../components/spatial/babylonFurnitureTransform';
 import {newPendingSpatialEdit,parsePendingSpatialEdit,spatialReplayState,canArchiveSpatialEdit,isSpatialValidationRejection} from '../pendingSpatialEdit';
 import {translateFurniture,resizeFurniture,rotateFurniture,resizeFurnitureHeight,MANIPULATION} from '../spatialManipulation';
 import {spatialGeometryIndex} from '../spatialGeometry';
@@ -1037,6 +1038,41 @@ test('definitive spatial rejection survives persistence and permits safe archive
  for(const code of ['42501','40001','57014','PGRST000'])assert.equal(isSpatialValidationRejection({code}),false);
  assert.equal(isSpatialValidationRejection({code:'22023'}),true);
  assert.equal(isSpatialValidationRejection(new Error('Network error')),false);
+});
+
+test('3D preview moves and rotates furniture plus its zones without changing saved layout',()=>{
+ const doc=spatialFixture(),focus={kind:'room' as const,roomId:'room'};
+ const projection=projectSpatialView(doc,focus)!;
+ const engine=new NullEngine();
+ try{
+  const result=createBabylonSpatialScene(engine,projection,new Set(['drawer']));
+  const preview=createFurniturePreview(result.scene,projection,doc,'desk')!;
+  const item=doc.furniture[0];
+  const transform=rotateFurniture(translateFurniture(item,{x:0.3,z:0.25},false),30);
+  preview.apply(transform);
+  const read=preview.read(false);
+  assert.ok(Math.abs(read.position.x-transform.position.x)<1e-6);
+  assert.ok(Math.abs(read.yawDegrees-transform.yawDegrees)<1e-6);
+  const next=editFurnitureTransform(doc,1,'desk',transform);
+  const expected=projectSpatialView(next,focus)!;
+  for(const part of expected.parts){
+   const mesh=result.scene.getMeshById(part.id)!;
+   mesh.computeWorldMatrix(true);
+   const p=mesh.getAbsolutePosition();
+   assert.ok(Math.abs(p.x-part.position.x)<1e-5);
+   assert.ok(Math.abs(p.y-part.position.y)<1e-5);
+   assert.ok(Math.abs(p.z-part.position.z)<1e-5);
+  }
+  for(const z of expected.zones){
+   const mesh=result.scene.getMeshById('zone:'+z.id)!;mesh.computeWorldMatrix(true);
+   const p=mesh.getAbsolutePosition();
+   assert.ok(Math.abs(p.x-z.position.x)<1e-5);
+   assert.ok(Math.abs(p.z-z.position.z)<1e-5);
+  }
+  assert.equal(doc.revision,1);assert.equal(next.zones[0].locationId,doc.zones[0].locationId);
+  assert.equal(createFurniturePreview(result.scene,projection,doc,'missing'),null);
+  result.scene.dispose();
+ }finally{engine.dispose();}
 });
 
 test('world drop resolves only visible authorized linked zones and rejects rebound or protected destinations',()=>{
