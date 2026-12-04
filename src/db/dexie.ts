@@ -1082,11 +1082,20 @@ export async function moveNodeContainer(input: {
  });
 }
 
-export async function softDeleteBelonging(belongingId: string): Promise<void> {
-  const existing = await db.belongings.get(belongingId);
-  if (!existing) return;
-  const now = new Date().toISOString();
-  await db.transaction('rw', [db.belongings, db.syncOutbox], async () => {
+/** Ordinary-item deletion is not a container or packing workflow. Preserve history. */
+export async function softDeleteBelonging(belongingId:string,expected:{spaceId:string;version:number}):Promise<void>{
+  await db.transaction('rw',[db.belongings,db.nodes,db.trips,db.packingTemplates,db.syncOutbox],async()=>{
+    const existing=await db.belongings.get(belongingId);
+    if(!existing||existing.deletedAt||existing.spaceId!==expected.spaceId||existing.version!==expected.version)throw Error('Item changed; reopen the details');
+    if(existing.isContainer||existing.containerNodeId)throw Error('Container deletion requires a separate workflow');
+    const spaceId=existing.spaceId;
+    const trips=await db.trips.where('spaceId').equals(spaceId).toArray();
+    const model=localInventoryReadModel(spaceId,await db.belongings.where('spaceId').equals(spaceId).toArray(),await db.nodes.where('spaceId').equals(spaceId).toArray());
+    const policy=localTripPanelPolicy(spaceId,trips,model.items,model.nodes);
+    if(policy.blockedItemIds.has(existing.id)||existing.allocations.some(a=>a.nodeId!==null&&policy.blockedNodeIds.has(a.nodeId)))throw Error('Item is protected by a trip');
+    if((await db.packingTemplates.where('spaceId').equals(spaceId).toArray()).some(t=>t.items.some(i=>i.belongingId===existing.id)))throw Error('Item is referenced by a packing template');
+    if(existing.allocations.some(a=>a.state==='lent'))throw Error('Return lent items before deletion');
+    const now=new Date().toISOString();
     await db.belongings.put({
       ...existing,
       deletedAt: now,

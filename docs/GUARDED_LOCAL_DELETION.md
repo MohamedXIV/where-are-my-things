@@ -1,0 +1,3 @@
+# Guarded local deletion
+
+Ordinary item soft deletion is atomic with its outbox record and checks expected workspace/version, active trip policy, packing templates, lent allocations and container identity. Container deletion deliberately requires a dedicated workflow; deleting only the item would orphan its node and bindings. Preserve movement history and photos in the soft-deleted record. This is not physical erasure or an E2EE retention policy. Browser regression rejects trip-linked and spatial-container deletion without writes and allows unrelated item deletion. Cloud deletion parity remains separate.

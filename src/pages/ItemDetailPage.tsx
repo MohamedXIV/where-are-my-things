@@ -37,6 +37,9 @@ function LocalItemDetails() {
   const [qrOpen, setQrOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteVersion,setDeleteVersion]=useState<number|null>(null);
+  const [deleteError,setDeleteError]=useState(false);
+  const [deleting,setDeleting]=useState(false);
 
   const belonging = useLiveQuery(async()=>{const item=id?await db.belongings.get(id):undefined;return item?.spaceId===activeSpaceId?item:undefined;},[id,activeSpaceId]);
   const nodes =
@@ -92,8 +95,11 @@ function LocalItemDetails() {
   const openEditDialog=()=>setEditOpen(true);
 
   const handleDelete = async () => {
-    await softDeleteBelonging(belonging.id);
-    navigate('/items');
+    if(deleting||deleteVersion===null)return;
+    setDeleting(true);setDeleteError(false);
+    try{await softDeleteBelonging(belonging.id,{spaceId:activeSpaceId,version:deleteVersion});navigate('/items');}
+    catch{setDeleteError(true);}
+    finally{setDeleting(false);}
   };
 
   return (
@@ -124,7 +130,7 @@ function LocalItemDetails() {
             variant="ghost"
             size="icon"
             aria-label={t('common.delete')}
-            onClick={() => setDeleteConfirmOpen(true)}
+            onClick={() => {setDeleteVersion(belonging.version);setDeleteError(false);setDeleteConfirmOpen(true);}}
             className="text-red-700 hover:text-red-800 dark:text-red-400"
           >
             <Trash2 className="w-4 h-4" />
@@ -215,13 +221,14 @@ function LocalItemDetails() {
 
       {editOpen&&<SharedItemEditor item={belonging} open onClose={()=>setEditOpen(false)} write={async(id,version,details)=>{await updateBelongingDetails(id,localDetailsPatch(details),{spaceId:activeSpaceId,version});}}/>}
 
-      <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+      <Dialog open={deleteConfirmOpen} onOpenChange={open=>{if(!deleting)setDeleteConfirmOpen(open);}}>
         <DialogContent title={t('common.confirmDelete')} description={displayName}>
+          {deleteError&&<p role="alert" className="text-sm text-red-600">{language==='ar'?'تعذرت الإزالة. قد يكون المقتنى مرتبطًا برحلة أو قالب أو حاوية، أو تمت إعارته أو تغييره.':'Item cannot be deleted. It may be protected by a trip or template, be a container, be lent, or have changed.'}</p>}
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" onClick={() => setDeleteConfirmOpen(false)}>
+            <Button variant="ghost" disabled={deleting} onClick={() => setDeleteConfirmOpen(false)}>
               {t('common.cancel')}
             </Button>
-            <Button variant="destructive" onClick={() => void handleDelete()}>
+            <Button variant="destructive" disabled={deleting} onClick={() => void handleDelete()}>
               {t('common.delete')}
             </Button>
           </div>
