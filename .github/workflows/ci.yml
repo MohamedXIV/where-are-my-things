@@ -25,6 +25,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run tsx --test src/domain/__tests__/domain.test.ts
+      - run: node --test tests/security/encrypted-vault-spike.mjs
       - run: bun run build
 
   browser-smoke:
