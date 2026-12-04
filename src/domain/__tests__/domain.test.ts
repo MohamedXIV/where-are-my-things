@@ -617,7 +617,7 @@ test('panel transfer rejects trip source, trip destination, packed items and con
   for(const id of ['drawer','bag'])assert.throws(()=>preparePanelTransfer(model,draft,{...policy,blockedNodeIds:new Set([id])}),/packing/);
   assert.throws(()=>preparePanelTransfer(model,draft,{...policy,blockedItemIds:new Set([row.item.id])}),/packing/);
   const container=cloudInventoryReadModel('actor','s',{...snapshot,items:snapshot.items.map(i=>({...i,isContainer:true}))});
-  assert.throws(()=>preparePanelTransfer(container,draft,policy),/container/);
+  assert.throws(()=>preparePanelTransfer(container,draft,policy),/Container move unavailable/);
 });
 
 test('floating windows clamp move and resize to host bounds',()=>{
