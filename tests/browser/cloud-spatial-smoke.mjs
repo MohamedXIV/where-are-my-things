@@ -111,6 +111,44 @@ try{
  await ready(restarted);
  await restarted.getByRole('button',{name:'Download archived drafts (1)',exact:true}).waitFor();
  console.log('PASS: pending edit survives page closure and replays after fresh authorization');
+ // Seed an old durable draft whose new binding is no longer available. This is a
+ // localhost-only fixture, not a production write bypass. The actual RPC rejects it.
+ const invalid={id:randomUUID(),actorId:owner.id,spaceId:space,expectedRevision:8,createdAt:new Date().toISOString(),
+  document:{...doc,revision:9,zones:doc.zones.map(z=>z.id===zone.id?{...z,locationId:randomUUID()}:z)}};
+ const dbName='ayn-ashyai-cloud-v1:'+encodeURIComponent(api.origin)+':'+encodeURIComponent(owner.id);
+ await restarted.evaluate(({dbName,invalid})=>new Promise((resolve,reject)=>{
+  const req=indexedDB.open(dbName);
+  req.onerror=()=>reject(req.error);
+  req.onsuccess=()=>{
+   const db=req.result,tx=db.transaction('spatialDrafts','readwrite');
+   tx.objectStore('spatialDrafts').add(invalid);
+   tx.oncomplete=()=>{db.close();resolve();};
+   tx.onerror=()=>{db.close();reject(tx.error);};
+   tx.onabort=()=>{db.close();reject(tx.error);};
+  };
+ }),{dbName,invalid});
+ const response=restarted.waitForResponse(r=>r.url().endsWith('/rest/v1/rpc/save_spatial_document'));
+ await button(restarted,'Refresh layout').click();
+ assert.equal((await (await response).json()).code,'22023');
+ const rejected=restarted.getByRole('status').filter({hasText:'The server rejected this edit.'});
+ await rejected.waitFor();
+ assert.equal((await read()).revision,8);
+ let replayAttempts=0;
+ restarted.on('request',r=>{if(r.url().endsWith('/rest/v1/rpc/save_spatial_document'))replayAttempts++;});
+ await restarted.reload();
+ await restarted.locator('#desktop-space-select').selectOption(space);
+ await rejected.waitFor();
+ assert.equal(replayAttempts,0,'rejected draft must not automatically replay after restart');
+ await button(restarted,'Keep server layout and archive draft').click();
+ await ready(restarted);
+ await button(restarted,'Download archived drafts (2)').waitFor();
+ assert.equal((await read()).revision,8);
+ await button(restarted,'Build mode').click();
+ await restarted.getByLabel('Edit',{exact:true}).selectOption(furniture.id);
+ await button(restarted,'Edit').click();
+ await restarted.locator('input[name="yaw"]').fill('90');await button(restarted,'Save').click();
+ doc=await revision(9);assert.equal(doc.furniture[0].yawDegrees,90);
+ console.log('PASS: real server validation rejection survives restart, archive preserves draft and editing resumes');
  const c=await open(viewer),v=c.page;
  assert.equal(await button(v,'Build mode').count(),0);
  await v.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Search',exact:true}).click();
