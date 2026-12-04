@@ -190,6 +190,28 @@ denied(await rpc(owner,'photo_reserve_pair',reserveArgs(owner)),'Cleanup does no
 await assert.rejects(()=>cleanRevokedPhotos({list:async()=>[{photoId,spaceId:space,itemId:item,paths:['arbitrary.jpg']}],remove:async()=>{throw Error('must not remove');}}),/Invalid cleanup path/);
 console.log('PASS: '+(passed-beforeCleanup)+' service-only physical photo cleanup checks');
 
+const beforeCancel=passed;
+const cancelledBeforeReserve=randomUUID();
+const cancelArgs=(who,id)=>({...actorArgs(who,space),p_item_id:item,p_photo_id:id,p_byte_size:jpeg.length,p_thumb_byte_size:jpeg.length});
+const cancelPending=(who,id)=>rpc(who,'photo_cancel_pending',cancelArgs(who,id));
+denied(await cancelPending(viewer,cancelledBeforeReserve),'Viewer cancellation denied');
+denied(await cancelPending(outsider,cancelledBeforeReserve),'Foreign cancellation denied');
+checked(ok(await cancelPending(owner,cancelledBeforeReserve),'Cancel before reserve').status==='revoked','Absent reservation receives tombstone');
+checked(ok(await cancelPending(owner,cancelledBeforeReserve),'Cancel retry').status==='revoked','Lost cancellation response is retryable');
+denied(await rpc(owner,'photo_reserve_pair',cancelArgs(owner,cancelledBeforeReserve)),'Late reservation cannot resurrect','22023');
+await refused(await object(owner,space+'/'+item+'/'+cancelledBeforeReserve+'.jpg','POST',jpeg),'Cancelled upload denied');
+const partialId=randomUUID(),partialPair=ok(await rpc(owner,'photo_reserve_pair',cancelArgs(owner,partialId)),'Reserve partial pair');
+const partialUpload=await object(owner,partialPair.path,'POST',jpeg);checked(partialUpload.ok,'Partial bytes uploaded');await partialUpload.arrayBuffer();
+checked(ok(await cancelPending(owner,partialId),'Cancel partial').status==='revoked','Partial upload revoked');
+denied(await rpc(owner,'photo_finalize',{...actorArgs(owner,space),p_photo_id:partialId}),'Partial cancellation prevents finalize','22023');
+const readyId=randomUUID(),readyPair=ok(await rpc(owner,'photo_reserve_pair',cancelArgs(owner,readyId)),'Reserve competing ready pair');
+for(const path of [readyPair.path,readyPair.thumbPath]){const response=await object(owner,path,'POST',jpeg);checked(response.ok,'Ready fixture uploaded');await response.arrayBuffer();}
+checked(ok(await rpc(owner,'photo_finalize',{...actorArgs(owner,space),p_photo_id:readyId}),'Finalize competing ready pair').status==='ready','Ready fixture finalized');
+checked(ok(await cancelPending(owner,readyId),'Cancel already ready').status==='conflict','Cancellation never deletes ready photo');
+checked(ok(await list(owner),'Ready photo remains listed').some(p=>p.id===readyId),'Already ready preserved');
+console.log('PASS: '+(passed-beforeCancel)+' pending photo cancellation checks');
+
+
 
 
 const beforeOpenings=passed;

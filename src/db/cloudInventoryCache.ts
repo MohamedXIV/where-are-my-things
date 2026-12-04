@@ -73,6 +73,11 @@ export const cloudInventoryCache={
  save:(actorId:string,spaceId:string,snapshot:InventorySnapshot)=>withDb(actorId,db=>db.snapshots.put({spaceId,snapshot,fetchedAt:new Date().toISOString()})),
  enqueue:(actorId:string,row:CloudCommand)=>enqueueBatch(actorId,[row]),
  enqueueBatch,
+ requestPhotoCancellation:(actorId:string,spaceId:string,itemId:string,photoId:string)=>withDb(actorId,db=>db.transaction('rw',db.commands,async()=>{
+  const row=await db.commands.where('id').equals(photoId).first();
+  if(!row||row.sequence===undefined||row.kind!=='photo'||row.spaceId!==spaceId||row.payload.itemId!==itemId||row.payload.photoId!==photoId||row.conflict)throw Error('Pending photo changed');
+  await db.commands.update(row.sequence,{payload:{...row.payload,cancelRequested:true}});
+ })),
  commitBatch:(actorId:string,spaceId:string,snapshot:InventorySnapshot,acknowledged:CloudCommand[])=>withDb(actorId,db=>db.transaction('rw',db.snapshots,db.commands,async()=>{
   // A crash before this transaction leaves the exact commands available for idempotent replay.
   await db.snapshots.put({spaceId,snapshot,fetchedAt:new Date().toISOString()});

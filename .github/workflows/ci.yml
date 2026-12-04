@@ -74,6 +74,11 @@ jobs:
           supabase start --help
           supabase status --help
           supabase init
+          supabase migration new --help
+          supabase migration new pending_photo_cancel_candidate
+          candidate=$(find supabase/migrations -name '*_pending_photo_cancel_candidate.sql' -print -quit)
+          test -n "$candidate"
+          cp supabase/candidates/pending_photo_cancel.sql "$candidate"
           supabase start -x studio,imgproxy,realtime,postgres-meta,edge-runtime,logflare,vector,supavisor
       - name: Inspect disposable database advisors and migration history
         run: |
@@ -105,7 +110,7 @@ jobs:
             import {readFileSync} from "node:fs";
             import {spawnSync} from "node:child_process";
             const s=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/spatial-supabase-status.json","utf8"));
-            const env={...process.env,VITE_SUPABASE_URL:s.API_URL,VITE_SUPABASE_ANON_KEY:s.ANON_KEY,VITE_CLOUD_SPATIAL_ALPHA:"true",VITE_CLOUD_OPENINGS_ALPHA:"true",VITE_CLOUD_FURNITURE_CUSTOMIZATION_ALPHA:"true",VITE_CLOUD_CONTAINERS_ALPHA:"true",VITE_CLOUD_RELOCATION_ALPHA:"true",VITE_CLOUD_TRIP_SCOPED_ALPHA:"true",VITE_CLOUD_PHOTO_REVOCATION_ALPHA:"true"};
+            const env={...process.env,VITE_SUPABASE_URL:s.API_URL,VITE_SUPABASE_ANON_KEY:s.ANON_KEY,VITE_CLOUD_SPATIAL_ALPHA:"true",VITE_CLOUD_OPENINGS_ALPHA:"true",VITE_CLOUD_FURNITURE_CUSTOMIZATION_ALPHA:"true",VITE_CLOUD_CONTAINERS_ALPHA:"true",VITE_CLOUD_RELOCATION_ALPHA:"true",VITE_CLOUD_TRIP_SCOPED_ALPHA:"true",VITE_CLOUD_PHOTO_REVOCATION_ALPHA:"true",VITE_CLOUD_PHOTO_CANCEL_ALPHA:"true"};
             const r=spawnSync("bun",["run","build"],{env,stdio:"inherit"});
             process.exit(r.status??1);
           '

@@ -162,6 +162,17 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   // Durable local enqueue is the receipt; a failed network replay is still pending.
   if(active.current){setMoveId('');void run(async()=>{setPending(await cache.list(actorId,spaceId));if(navigator.onLine)await synchronize();else setStale(true);});}
  }
+ async function cancelPendingPhoto(itemId:string,photoId:string){
+  if(!active.current||!canWrite||lock.current||!confirmed||error==='denied'||!navigator.locks)throw Error('Photo cancellation unavailable');
+  lock.current=true;setBusy(true);
+  try{
+   await navigator.locks.request(cache.lockName(actorId,spaceId),async()=>{
+    if(!active.current)throw Error('Workspace changed');
+    await cache.requestPhotoCancellation(actorId,spaceId,itemId,photoId);
+   });
+   if(active.current){setPending(await cache.list(actorId,spaceId));if(navigator.onLine)await synchronize();else setStale(true);}
+  }finally{lock.current=false;if(active.current)setBusy(false);}
+ }
  async function removeReadyPhoto(itemId:string,photoId:string){
   if(!active.current||!canWrite||lock.current||!confirmed||error==='denied'||!navigator.onLine||!navigator.locks||!confirmed.items.some(i=>i.id===itemId))throw Error('Photo removal unavailable');
   lock.current=true;setBusy(true);
@@ -173,7 +184,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
    if(active.current){setConfirmed(prev=>prev?{...prev,photoPreviews:prev.photoPreviews?.filter(p=>p.photoId!==photoId)}:prev);await synchronize();}
   }finally{lock.current=false;if(active.current)setBusy(false);}
  }
- const photoPreview=(id:string)=>{const path=confirmed?.photoPreviews?.find(p=>p.itemId===id)?.path;const row=pending.find(p=>p.kind==='photo'&&p.payload.itemId===id&&p.payload.thumb);return {path,blob:!path&&row?.kind==='photo'?row.payload.thumb:undefined};};
+ const photoPreview=(id:string)=>{const path=confirmed?.photoPreviews?.find(p=>p.itemId===id)?.path;const row=pending.find(p=>p.kind==='photo'&&p.payload.itemId===id&&!p.payload.cancelRequested&&p.payload.thumb);return {path,blob:!path&&row?.kind==='photo'?row.payload.thumb:undefined};};
  const detailItem=snap?.items.find(i=>i.id===detailId);
  async function editDetails(id:string,version:number,details:ItemDetails){
   if(!detailItem||detailItem.id!==id||detailItem.version!==version||detailItem.isContainer)throw new Error('Item changed');
@@ -260,7 +271,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
    {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
    {page==='trips'&&<TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />}
    {page==='capture'&&canWrite&&<CloudCaptureForm nodes={moveDestinations} disabled={disabled} write={capture}/>}
-   {page==='items'&&detailId&&detailItem&&<PhotoAlpha key={detailId} fixedItemId={detailId} actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!containerPending&&!busy} items={detailId?snap.items.filter(i=>i.id===detailId):snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo'&&p.payload.itemId===detailId).length} enqueue={queuePhoto} revoke={import.meta.env.VITE_CLOUD_PHOTO_REVOCATION_ALPHA==='true'?removeReadyPhoto:undefined} />}
+   {page==='items'&&detailId&&detailItem&&<PhotoAlpha key={detailId} fixedItemId={detailId} actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!containerPending&&!busy} items={detailId?snap.items.filter(i=>i.id===detailId):snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo'&&p.payload.itemId===detailId).length} enqueue={queuePhoto} pendingPhotos={pending.flatMap(p=>p.kind==='photo'&&p.payload.itemId===detailId?[p.payload]:[])} cancelPending={import.meta.env.VITE_CLOUD_PHOTO_CANCEL_ALPHA==='true'?cancelPendingPhoto:undefined} revoke={import.meta.env.VITE_CLOUD_PHOTO_REVOCATION_ALPHA==='true'?removeReadyPhoto:undefined} />}
    {(page==='items'||page==='search')&&item&&<SharedMoveDialog key={item.id} belonging={item} nodes={snap.nodes} destinations={moveDestinations} open={!!moveId} disabled={disabled||!canMove} onOpenChange={open=>{if(!open)setMoveId('');}} write={writeMove} />}
    {canWrite&&page==='locations'&&containersEnabled&&<form className="space-y-2 border-t border-border-hairline pt-3" onSubmit={e=>{
     e.preventDefault();if(disabled||!containerPolicy.allowContainers||!!snap.trips?.length||!containerName.trim()||!snap.nodes.some(n=>n.id===containerParent))return;

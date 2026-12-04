@@ -557,6 +557,19 @@ try{
  await button(restarted,'Remove photo').click();await button(restarted,'Confirm photo removal').click();
  await restarted.getByText('No photos',{exact:true}).waitFor();assert.equal((await photoList(owner)).length,0);
  await button(v,'Refresh photos').click();await v.getByText('No photos',{exact:true}).waitFor();
+ // Queue a real browser-generated image while offline, cancel before replay, then reconnect.
+ await restarted.context().setOffline(true);
+ const imageBytes=await restarted.evaluate(()=>{const c=document.createElement('canvas');c.width=32;c.height=32;const ctx=c.getContext('2d');ctx.fillStyle='red';ctx.fillRect(0,0,32,32);return c.toDataURL('image/png').split(',')[1];});
+ await restarted.getByLabel('Select image (JPEG, PNG or other supported format)').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from(imageBytes,'base64')});
+ await button(restarted,'Cancel photo upload').waitFor();
+ await button(restarted,'Cancel photo upload').click();await button(restarted,'Confirm upload cancellation').click();
+ await restarted.getByText('Upload cancellation awaiting sync',{exact:true}).waitFor();
+ assert.equal((await photoList(owner)).length,0);
+ await restarted.context().setOffline(false);
+ await restarted.getByText('Upload cancellation awaiting sync',{exact:true}).waitFor({state:'detached'});
+ await restarted.getByText(/Local changes awaiting confirmation/).waitFor({state:'detached'});
+ assert.equal((await photoList(owner)).length,0,'cancelled queued photo was not uploaded');
+ console.log('PASS: durable offline photo cancellation and reconnect without uploading');
  await restarted.goto(base.origin+'/locations');await restarted.locator('#desktop-space-select').selectOption(space);await ready(restarted);
  console.log('PASS: ready photo removal confirmation, viewer denial, server receipt and refreshed list');
  await restarted.setViewportSize({width:390,height:844});
