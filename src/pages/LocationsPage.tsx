@@ -14,6 +14,9 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { parseSpatialSearchRequest } from '../domain/spatialSearch';
 import { LocalSpatialInventory } from '../components/spatial/LocalSpatialInventory';
+import {containerIdentity,containerDestinationAllowed,spatiallyFixedNodes} from '../domain/containerTransfer';
+import {localInventoryReadModel} from '../domain/inventoryReadModel';
+import {readLocalSpatialDocument} from '../db/spatialDocuments';
 import { localMoveWriter } from '../services/localInventoryWriter';
 import type { MoveRequest } from '../domain/inventoryWrites';
 import { useLocalInventoryReadModel } from '../hooks/useLocalInventoryReadModel';
@@ -33,16 +36,23 @@ export function LocationsPage() {
   const searchRequest=useMemo(()=>parseSpatialSearchRequest(location.state?.spatialSearch),[location.state]);
   const panelModel = useLocalInventoryReadModel(activeSpaceId);
   const tripGate = useLiveQuery(async () => ({scope: activeSpaceId, hasTrips: (await db.trips.where('spaceId').equals(activeSpaceId).toArray()).some(trip=>!trip.deletedAt)}), [activeSpaceId]);
-  const panelPolicy = useMemo(()=>({blockedNodeIds:new Set<string>(),blockedItemIds:new Set<string>()}),[]);
+  const panelPolicy = useMemo(()=>({blockedNodeIds:new Set<string>(),blockedItemIds:new Set<string>(),allowContainers:true}),[]);
   const panelDisabled = tripGate?.scope !== activeSpaceId || tripGate.hasTrips;
   async function writePanelMove(request: MoveRequest) {
     if (panelDisabled || request.fromState!=='stored' || request.toState!=='stored' || !request.fromNodeId || !request.toNodeId || request.fromNodeId===request.toNodeId) throw new Error('Panel transfer unavailable');
-    await db.transaction('rw', [db.trips,db.nodes,db.belongings,db.movements,db.syncOutbox], async()=>{
+    await db.transaction('rw', [db.trips,db.nodes,db.belongings,db.movements,db.syncOutbox,db.spatialDocuments], async()=>{
       const state=useAppStore.getState();
       if(state.activeSpaceId!==activeSpaceId)throw new Error('Workspace changed');
       if((await db.trips.where('spaceId').equals(activeSpaceId).toArray()).some(trip=>!trip.deletedAt))throw new Error('Use the existing packing workflow');
       const item=await db.belongings.get(request.itemId);
-      if(!item||item.isContainer||item.spaceId!==activeSpaceId||item.deletedAt||item.version!==request.version)throw new Error('Belonging changed');
+      if(!item||item.spaceId!==activeSpaceId||item.deletedAt||item.version!==request.version)throw new Error('Belonging changed');
+      if(item.isContainer){
+        const model=localInventoryReadModel(activeSpaceId,await db.belongings.where('spaceId').equals(activeSpaceId).toArray(),await db.nodes.where('spaceId').equals(activeSpaceId).toArray());
+        const policy={...panelPolicy,fixedSpatialNodeIds:spatiallyFixedNodes(await readLocalSpatialDocument(activeSpaceId))};
+        const identity=containerIdentity(model,item,request.fromNodeId!,policy);
+        if(!identity||!request.container||identity.nodeId!==request.container.nodeId||identity.version!==request.container.version||request.quantity!==1||
+          !containerDestinationAllowed(model,identity,request.fromNodeId!,request.toNodeId!,policy))throw Error('Container changed or protected');
+      }else if(request.container)throw Error('Container identity changed');
       await localMoveWriter(activeSpaceId,state.activeUserName)(request);
     });
   }
