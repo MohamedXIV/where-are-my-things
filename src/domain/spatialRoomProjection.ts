@@ -29,7 +29,7 @@ export function projectSpatialRoom(doc:SpatialDocument,roomId:string){
   const position=zoneWorldPosition(doc,zone,index);
   return position?[{id:zone.id,name:zone.name,nameAr:zone.nameAr,locationId:zone.locationId,position}]:[];
  });
- return {room,parts,zones,overBudget:parts.length>ROOM_RENDER_LIMITS.parts||zones.length>ROOM_RENDER_LIMITS.zones};
+ return {room,parts,zones,openings:(doc.openings??[]).filter(o=>o.roomId===roomId),overBudget:parts.length>ROOM_RENDER_LIMITS.parts||zones.length>ROOM_RENDER_LIMITS.zones};
 }
 
 export type SpatialRoomProjection=NonNullable<ReturnType<typeof projectSpatialRoom>>;
@@ -41,6 +41,7 @@ export function projectSpatialView(doc:SpatialDocument,requested:SpatialFocus){
  if(!projections.length)return null;
  const parts=projections.flatMap(p=>p.parts),zones=projections.flatMap(p=>p.zones);
  const rooms=focus.kind==='object'?[]:slice.rooms;
+ const openings=focus.kind==='object'?[]:projections.flatMap(p=>p.openings);
  const bounds={minX:Infinity,minY:Infinity,minZ:Infinity,maxX:-Infinity,maxY:-Infinity,maxZ:-Infinity};
  const include=(x:number,y:number,z:number)=>{
   bounds.minX=Math.min(bounds.minX,x);bounds.maxX=Math.max(bounds.maxX,x);
@@ -59,6 +60,6 @@ export function projectSpatialView(doc:SpatialDocument,requested:SpatialFocus){
  for(const z of zones)include(z.position.x,z.position.y,z.position.z);
  // Unknown templates fall back to a block; valid object focus always has at least one part.
  if(!Number.isFinite(bounds.minX))return null;
- return {focus,rooms,parts,zones,bounds,overBudget:parts.length>ROOM_RENDER_LIMITS.parts||zones.length>ROOM_RENDER_LIMITS.zones};
+ return {focus,rooms,parts,zones,openings,bounds,overBudget:parts.length>ROOM_RENDER_LIMITS.parts||zones.length>ROOM_RENDER_LIMITS.zones};
 }
 export type SpatialViewProjection=NonNullable<ReturnType<typeof projectSpatialView>>;
