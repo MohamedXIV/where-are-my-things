@@ -1,4 +1,4 @@
-import { furnitureParts, FURNITURE_COLORS } from './furnitureCatalog';
+import { furnitureParts, furniturePartColor } from './furnitureCatalog';
 import { furnitureWorldPosition, rotateGround, zoneWorldPosition, spatialGeometryIndex } from './spatialGeometry';
 import type { SpatialDocument, SpatialPoint } from './spatialDocument';
 
@@ -21,7 +21,7 @@ export function projectSpatialRoom(doc:SpatialDocument,roomId:string){
   return furnitureParts(item).map(part=>{
    const offset=rotateGround(part.centre,item.yawDegrees);
    const position:SpatialPoint={x:centre.x+offset.x,y:centre.y+part.centre.y,z:centre.z+offset.z};
-   return {id:JSON.stringify([item.id,part.key]),furnitureId:item.id,position,size:part.size,yawRadians:babylonYawRadians(item.yawDegrees),color:FURNITURE_COLORS[part.color]};
+   return {id:JSON.stringify([item.id,part.key]),furnitureId:item.id,position,size:part.size,yawRadians:babylonYawRadians(item.yawDegrees),color:furniturePartColor(item,part.color)};
   });
  });
  const index=spatialGeometryIndex(doc);

@@ -1,5 +1,7 @@
 import type { SpatialFurniture, SpatialPoint, SpatialZone } from './spatialDocument';
 
+import {subdivisionSpec,SUBDIVISION_LIMITS} from './furnitureCustomizationConfig';
+
 type Dimensions = SpatialFurniture['dimensions'];
 type ColorRole = 'wood' | 'fabric' | 'accent' | 'metal';
 export interface FurniturePart {
@@ -65,9 +67,23 @@ export function scaleFurniturePoint(p:SpatialPoint,d:Dimensions):SpatialPoint {
  return {x:p.x*d.width,y:p.y*d.height,z:p.z*d.depth};
 }
 
+/** Resolve a template without mutating the shared catalog. Stable slot keys are counted from the base. */
+export function effectiveFurnitureTemplate(item:SpatialFurniture):FurnitureTemplate|undefined{
+ const base=furnitureTemplate(item.templateId);
+ const spec=subdivisionSpec(item.templateId),count=item.customization?.count;
+ if(!base||!spec||count===undefined||count===spec.count)return base;
+ if(!Number.isInteger(count)||count<SUBDIVISION_LIMITS.min||count>SUBDIVISION_LIMITS.max)throw Error('Invalid subdivision count');
+ const generated=spec.kind==='drawer'?drawers(count):shelves(count);
+ const prefix=spec.kind+'-';
+ const first=base.slots.findIndex(s=>s.key.startsWith(prefix));
+ const slots=base.slots.filter(s=>!s.key.startsWith(prefix));
+ slots.splice(first,0,...generated);
+ return {...base,slots,parts:spec.kind==='drawer'?drawersParts(count):shelvesParts(count)};
+}
+
 /** Box centres are expressed relative to the furniture bottom-centre, including half the box height. */
 export function furnitureParts(item:SpatialFurniture) {
- const template=furnitureTemplate(item.templateId)??FURNITURE_CATALOG[0];
+ const template=effectiveFurnitureTemplate(item)??FURNITURE_CATALOG[0];
  return template.parts.map(p=>{
   const size={width:p.size.width*item.dimensions.width,height:p.size.height*item.dimensions.height,depth:p.size.depth*item.dimensions.depth};
   const base=scaleFurniturePoint(p.centre,item.dimensions);
@@ -77,9 +93,20 @@ export function furnitureParts(item:SpatialFurniture) {
 
 export const FURNITURE_COLORS:Record<ColorRole,string>={wood:'#c99d76',fabric:'#9eafa0',accent:'#a87856',metal:'#7e8b8e'};
 
+const palettes:Record<NonNullable<NonNullable<SpatialFurniture['customization']>['palette']>,Record<ColorRole,string>>={
+ natural:FURNITURE_COLORS,
+ walnut:{wood:'#79553d',fabric:'#b9a48c',accent:'#5b3c29',metal:'#7e8b8e'},
+ white:{wood:'#e9e4da',fabric:'#b7c6bb',accent:'#b9b3a7',metal:'#7e8b8e'},
+ sage:{wood:'#9cae95',fabric:'#d8d9b9',accent:'#718969',metal:'#7e8b8e'},
+ slate:{wood:'#788695',fabric:'#b8c3ce',accent:'#526474',metal:'#7e8b8e'},
+};
+export function furniturePartColor(item:SpatialFurniture,role:ColorRole):string{
+ return palettes[item.customization?.palette??'natural'][role];
+}
+
 /** Preserve slot IDs, labels and inventory references; only recompute generated geometry. */
 export function rescaleFurnitureZones(zones:SpatialZone[], item:SpatialFurniture):SpatialZone[] {
- const template=furnitureTemplate(item.templateId);
+ const template=effectiveFurnitureTemplate(item);
  if(!template)return zones;
  return zones.map(zone=>{
   if(zone.anchor.kind!=='furniture'||zone.anchor.furnitureId!==item.id||!zone.templateSlot)return zone;

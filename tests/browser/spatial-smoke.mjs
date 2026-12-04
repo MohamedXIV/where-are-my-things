@@ -184,6 +184,46 @@ try{
  assert.equal(await page.locator('svg[aria-label="2D floor plan"] [data-spatial-opening]').count(),2);
  await button('Inventory mode').click();
  console.log('PASS: local door and window editing, shared persisted geometry and floor-plan symbols');
+ // Customize a nightstand, preserve the linked drawer, and reject bound removal.
+ await button('Build mode').click();
+ await page.getByLabel('Furniture to customize',{exact:true}).selectOption(furniture.id);
+ await button('Customize').click();
+ await page.getByLabel('Furniture palette').selectOption('sage');
+ await page.getByLabel('Subdivision count (drawers)',{exact:true}).fill('4');
+ await button('Save customization').click();await revision(9);
+ let customized=await readLayout();
+ assert.equal(customized.furniture[0].customization.count,4);
+ assert.equal(customized.furniture[0].customization.palette,'sage');
+ assert.equal(customized.zones.find(z=>z.id===zone.id).locationId,'node-bedside-d1');
+ const extra=customized.zones.find(z=>z.templateSlot==='drawer-4');
+ assert.ok(extra);assert.equal(extra.locationId,null);
+ await page.getByLabel('Edit',{exact:true}).selectOption(extra.id);await button('Edit').click();
+ await page.locator('select[name="locationId"]').selectOption('node-bedside-d1');
+ await button('Save').click();await revision(10);
+ await button('Customize').click();
+ await page.getByLabel('Subdivision count (drawers)',{exact:true}).fill('3');
+ await button('Save customization').click();
+ await page.getByText('Could not customize. Check the count and unbind compartments to be removed first.',{exact:true}).waitFor();
+ assert.equal((await readLayout()).revision,10);
+ await button('Cancel customization').click();
+ await page.getByLabel('Edit',{exact:true}).selectOption(extra.id);await button('Edit').click();
+ await page.locator('select[name="locationId"]').selectOption('');
+ await button('Save').click();await revision(11);
+ await button('Customize').click();
+ await page.getByLabel('Subdivision count (drawers)',{exact:true}).fill('3');
+ await button('Save customization').click();await revision(12);
+ customized=await readLayout();
+ assert.equal(customized.furniture[0].customization.count,3);
+ assert.ok(!customized.zones.some(z=>z.id===extra.id));
+ assert.equal(customized.zones.find(z=>z.id===zone.id).locationId,'node-bedside-d1');
+ await button('Inventory mode').click();
+ await page.locator('svg[aria-label="2D floor plan"] polygon[fill="#9cae95"]').first().waitFor();
+ await button('3D').click();
+ await page.locator('canvas[aria-label="3D workspace"]').scrollIntoViewIfNeeded();
+ await page.locator('canvas[data-render-state="ready"]').waitFor();
+ assert.equal(await button('Return to 2D').count(),0);
+ await button('2D').click();
+ console.log('PASS: furniture palette and subdivisions, linked removal denied until explicit unbinding, 2D and WebGL rendering');
  // Real UI ZIP export/import after editing the shared spatial document.
  const originalId='space-family-cairo',original=await readWorkspace(originalId);
  const originalItem=original.belongings.find(b=>b.id==='item-passport-pouch');
@@ -214,6 +254,8 @@ try{
  assert.notEqual(restoredDoc.id,original.spatialDocuments[0].id);
  assert.equal(restoredDoc.furniture[0].yawDegrees,30);
  assert.equal(restoredDoc.openings.length,2);
+ assert.deepEqual(restoredDoc.furniture[0].customization,{count:3,palette:'sage'});
+ assert.equal(restoredDoc.zones.filter(z=>z.templateSlot?.startsWith('drawer-')).length,3);
  for(const opening of restoredDoc.openings){assert.ok(restoredDoc.rooms.some(r=>r.id===opening.roomId));assert.ok(!withOpenings.openings.some(o=>o.id===opening.id));}
  const restoredZone=restoredDoc.zones.find(z=>z.templateSlot==='drawer-1');
  const restoredNode=restored.nodes.find(n=>n.id===restoredZone.locationId);

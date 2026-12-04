@@ -3,7 +3,7 @@ import { APARTMENT_FOCUS, spatialFocusSlice, resolveSpatialFocus, type SpatialFo
 import { SPATIAL_PALETTE as PALETTE } from '../../domain/spatialPresentation';
 import { wallPoint } from '../../domain/spatialOpenings';
 import { spatialZoneLabel } from '../../domain/spatialLabels';
-import { furnitureParts, FURNITURE_COLORS } from '../../domain/furnitureCatalog';
+import { furnitureParts, furniturePartColor } from '../../domain/furnitureCatalog';
 import { roomFootprint, furnitureFootprint, zoneWorldPosition, spatialGeometryIndex, furnitureWorldPosition, rotateGround } from '../../domain/spatialGeometry';
 
 const PLAN_STYLE = { margin: 0.35, minExtent: 1, zoneRadius: 0.13, roomStroke: 0.035, furnitureStroke: 0.025 } as const;
@@ -78,7 +78,7 @@ export function SpatialFloorPlan({document: source, spaceId, allowedLocations, o
         onKeyDown={e=>{if(interactive&&focus.kind==='room'&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onFocus?.({kind:'object',furnitureId:item.id});}}}>
         <title>{name(item)}</title>
         <polygon points={points(vertices)} fill="none" stroke="#826044" strokeDasharray="0.06 0.04" strokeWidth={PLAN_STYLE.furnitureStroke}/>
-        {parts.map(part=><polygon key={part.key} points={points(part.vertices)} fill={FURNITURE_COLORS[part.color]} stroke="#826044" strokeWidth={PLAN_STYLE.furnitureStroke}/>)}
+        {parts.map(part=><polygon key={part.key} points={points(part.vertices)} fill={furniturePartColor(item,part.color)} stroke="#826044" strokeWidth={PLAN_STYLE.furnitureStroke}/>)}
       </g>)}
       {zones.map(({zone,position,locationId})=><g key={zone.id}>
         {locationId&&zone.id===highlightZoneId&&<circle cx={position.x} cy={position.z} r={PLAN_STYLE.zoneRadius*2.3} fill="#f6b73c" fillOpacity={0.35} stroke="#bd7415" strokeWidth={PLAN_STYLE.furnitureStroke} pointerEvents="none"/>}

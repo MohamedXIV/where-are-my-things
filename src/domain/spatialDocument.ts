@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {rescaleFurnitureZones} from './furnitureCatalog';
+import {FURNITURE_PALETTES,SUBDIVISION_LIMITS,subdivisionSpec} from './furnitureCustomizationConfig';
 
 export const SPATIAL_LIMITS = {
   coordinate: 1000,
@@ -35,11 +36,14 @@ const openingSchema=z.object({
  offset:z.number().min(0).max(100),width:dimension,height:dimension,sill:z.number().min(0).max(100),
 }).strict();
 
-const furnitureSchema = z.object({
+export const furnitureSchema = z.object({
   id, roomId: id, templateId: id,
   name: label, nameAr: label.optional(),
   position: point, dimensions, yawDegrees: yaw,
-}).strict();
+  customization:z.object({palette:z.enum(FURNITURE_PALETTES).optional(),count:z.number().int().min(SUBDIVISION_LIMITS.min).max(SUBDIVISION_LIMITS.max).optional()}).strict().optional(),
+}).strict().superRefine((item,ctx)=>{
+ if(item.customization?.count!==undefined&&!subdivisionSpec(item.templateId))ctx.addIssue({code:'custom',path:['customization','count'],message:'Template does not support subdivisions'});
+});
 
 const zoneSchema = z.object({
   id, name: label, nameAr: label.optional(),
@@ -90,6 +94,7 @@ export const spatialDocumentSchema = z.object({
   doc.furniture.forEach((item,index) => {
     if (!rooms.has(item.roomId)) ctx.addIssue({ code:'custom', path:['furniture',index,'roomId'], message:'Missing room' });
   });
+  const furnitureById=new Map(doc.furniture.map(item=>[item.id,item]));
   const templateSlots = new Set<string>();
   doc.zones.forEach((zone,index) => {
     if(zone.templateSlot!==undefined){
@@ -98,6 +103,11 @@ export const spatialDocumentSchema = z.object({
         const key=JSON.stringify([zone.anchor.furnitureId,zone.templateSlot]);
         if(templateSlots.has(key))ctx.addIssue({code:'custom',path:['zones',index,'templateSlot'],message:'Duplicate furniture template slot'});
         templateSlots.add(key);
+        const item=furnitureById.get(zone.anchor.furnitureId),spec=item&&subdivisionSpec(item.templateId),count=item?.customization?.count;
+        if(spec&&count!==undefined){
+          const slot=new RegExp('^'+spec.kind+'-([1-9][0-9]*)$').exec(zone.templateSlot);
+          if(slot&&Number(slot[1])>count)ctx.addIssue({code:'custom',path:['zones',index,'templateSlot'],message:'Subdivision slot exceeds configured count'});
+        }
       }
     }
     if (zone.anchor.kind === 'room' ? !rooms.has(zone.anchor.roomId) : !furniture.has(zone.anchor.furnitureId)) {
