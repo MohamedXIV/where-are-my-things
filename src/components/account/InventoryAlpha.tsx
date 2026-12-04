@@ -173,7 +173,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  const containerPolicy={...panelPolicy,allowContainers:panelPolicy.allowContainers&&spatialEnabled&&spatial.loaded&&!spatial.pending&&!spatial.saving&&['ready','offline'].includes(spatial.status),fixedSpatialNodeIds:spatiallyFixedNodes(spatial.document)};
  const [relocationRefreshing,setRelocationRefreshing]=useState(false);
  useEffect(()=>{
-  if(!relocationRefresh||page!=='locations')return;
+  if(!relocationRefresh||(page!=='locations'&&page!=='search')){setRelocationRefreshing(false);return;}
   let valid=true;setRelocationRefreshing(true);
   void spatial.refresh().finally(()=>{if(valid)setRelocationRefreshing(false);});
   return()=>{valid=false;};

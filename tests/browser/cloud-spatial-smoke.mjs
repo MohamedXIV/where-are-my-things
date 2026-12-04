@@ -472,6 +472,51 @@ try{
   assert.equal(await v.getByRole('button',{name:'Drag or choose destination: Browser storage box'}).count(),0);
   assert.equal((await read()).revision,17,'container inventory movement must not edit layout');
   console.log('PASS: cloud container creation, nested contents, offline queue replay, unchanged descendants and viewer read-only');
+
+  // Explicit ground marker and portable model fixture, using the real authenticated layout RPC.
+  const floorId=randomUUID();
+  await rpc(owner,'inventory_create',{...args(owner,space),p_operation_id:randomUUID(),p_entity_id:floorId,p_kind:'node',p_name:'Browser relocation floor',p_node_id:null,p_quantity:1});
+  const old=await read();
+  const room={id:'relocation-room',name:'Relocation room',origin:{x:6,z:0},dimensions:{width:4,depth:4,height:3}};
+  const portable={id:'portable-browser-box',name:'Portable browser box',roomId:old.rooms[0].id,templateId:'box-v1',position:{x:1,y:0,z:1},dimensions:{width:0.5,depth:0.35,height:0.3},yawDegrees:30};
+  const authored=await rpc(owner,'save_spatial_document',{...args(owner,space),p_expected_revision:old.revision,p_document:{...old,revision:old.revision+1,rooms:[...old.rooms,room],furniture:[...old.furniture,portable],zones:[...old.zones,
+   {id:'portable-browser-inside',name:'Inside box',kind:'interior',anchor:{kind:'furniture',furnitureId:portable.id},position:{x:0,y:0.15,z:0},locationId:outer.containerNodeId},
+   {id:'portable-browser-floor',name:'Relocation ground',kind:'ground',anchor:{kind:'room',roomId:room.id},position:{x:2,y:0,z:2},locationId:floorId}
+  ]}});
+  await restarted.setViewportSize({width:1440,height:1100});
+  await button(restarted,'Sync / refresh').click();
+  await restarted.getByLabel('Container location',{exact:true}).locator('option[value="'+floorId+'"]').waitFor({state:'attached'});
+  await button(restarted,'Refresh layout').click();await ready(restarted);
+  await restarted.getByLabel('Relocation container').selectOption(outer.id);
+  await restarted.getByLabel('Relocation destination').selectOption('portable-browser-floor');
+  const pre=await inventory();
+  await restarted.context().setOffline(true);
+  await restarted.getByText('Offline. One layout edit can be saved on this device after loading the layout.',{exact:true}).waitFor();
+  await button(restarted,'Review relocation').click();
+  await button(restarted,'Cancel relocation').click();
+  assert.deepEqual(await inventory(),pre);
+  assert.deepEqual(await read(),authored);
+  await button(restarted,'Review relocation').click();
+  await button(restarted,'Confirm relocation').click();
+  await restarted.getByText(/Local changes awaiting confirmation/).waitFor();
+  assert.deepEqual(await inventory(),pre,'offline relocation must not mutate server inventory');
+  assert.deepEqual(await read(),authored,'offline relocation must not mutate server layout');
+  await shelf.getByText('Browser storage box',{exact:true}).waitFor();
+  await restarted.context().setOffline(false);
+  const finalDoc=await revision(authored.revision+1);
+  const finalInventory=await waitInventory(s=>s.nodes.some(n=>n.id===outer.containerNodeId&&n.parentId===floorId));
+  assert.equal(finalDoc.furniture.find(f=>f.id===portable.id).roomId,room.id);
+  assert.deepEqual(finalDoc.furniture.find(f=>f.id===portable.id).position,{x:2,y:0,z:2});
+  assert.deepEqual(finalDoc.zones,authored.zones);
+  assert.equal(finalInventory.items.find(i=>i.id===outer.id).allocations[0].nodeId,floorId);
+  for(const id of [inner.id,nestedId])assert.deepEqual(finalInventory.items.find(i=>i.id===id),pre.items.find(i=>i.id===id));
+  await ready(restarted);
+  await restarted.getByRole('option',{name:'Relocation room',exact:true}).first().waitFor({state:'attached'});
+  await restarted.getByText(/Local changes awaiting confirmation/).waitFor({state:'detached'});
+  await button(v,'Sync / refresh').click();await button(v,'Refresh layout').click();await ready(v);
+  assert.equal(await v.getByLabel('Relocation container').count(),0);
+  console.log('PASS: actual cloud relocation UI, cancel, offline durable command, reconnect and confirmed model/inventory, viewer read-only');
+
  }
 
  await restarted.setViewportSize({width:390,height:844});
