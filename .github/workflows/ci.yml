@@ -74,8 +74,6 @@ jobs:
           supabase start --help
           supabase status --help
           supabase init
-          supabase migration new --help
-          supabase migration new spatial_furniture_customization_candidate < supabase/proposals/spatial_furniture_customization.sql
           supabase start -x studio,imgproxy,realtime,postgres-meta,edge-runtime,logflare,vector,supavisor
       - name: Verify authenticated HTTP and competing revisions
         run: |

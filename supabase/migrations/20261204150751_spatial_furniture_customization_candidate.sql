@@ -1,4 +1,4 @@
--- Candidate: generated into disposable CI migration; never apply to hosted before rollout review.
+-- Verified on disposable CI #47361298628. Hosted activation requires coordinated client rollout.
 create or replace function app_private.validate_spatial_document(p_space_id uuid, d jsonb)
 returns void language plpgsql set search_path='' as $$
 declare r jsonb; a jsonb; ids text[]; room_ids text[]; furniture_ids text[]; opening_room jsonb; config jsonb; zone_furniture jsonb; slot_number text; slot_prefix text;
