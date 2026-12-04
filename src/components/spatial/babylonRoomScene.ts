@@ -7,9 +7,10 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
+import { SPATIAL_PALETTE as PALETTE, farCutawayWalls, type CutawaySide } from '../../domain/spatialPresentation';
 import type { SpatialRoomProjection, SpatialViewProjection } from '../../domain/spatialRoomProjection';
 
-const STYLE={floorThickness:0.08,wallThickness:0.08,wallHeightRatio:0.46,maxWallHeight:1.3,markerDiameter:0.15,markerSegments:8,minimumRadius:1.5,maximumRadiusFactor:4,initialRadiusFactor:1.6} as const;
+const STYLE={floorThickness:0.12,wallThickness:0.08,wallHeightRatio:0.42,maxWallHeight:1.25,markerDiameter:0.15,markerSegments:8,minimumRadius:1.5,maximumRadiusFactor:4,initialRadiusFactor:1.6} as const;
 
 export function createBabylonRoomScene(engine:AbstractEngine,projection:SpatialRoomProjection,allowed:ReadonlySet<string>,canvas?:HTMLCanvasElement){
  const r=projection.room;
@@ -20,7 +21,7 @@ export function createBabylonSpatialScene(engine:AbstractEngine,projection:Spati
  if(projection.overBudget)throw new Error('Room exceeds 3D render budget');
  const scene=new Scene(engine);
  try{
-  scene.clearColor=Color4.FromHexString('#F0EDE6FF');
+  scene.clearColor=Color4.FromHexString(PALETTE.background+'FF');
   const {rooms,parts,zones,bounds,focus}=projection;
   const center=new Vector3((bounds.minX+bounds.maxX)/2,(bounds.minY+bounds.maxY)/2,(bounds.minZ+bounds.maxZ)/2);
   const extent=Math.max(bounds.maxX-bounds.minX,bounds.maxY-bounds.minY,bounds.maxZ-bounds.minZ,STYLE.minimumRadius);
@@ -31,6 +32,7 @@ export function createBabylonSpatialScene(engine:AbstractEngine,projection:Spati
   if(canvas)camera.attachControl(canvas,true);
   const light=new HemisphericLight('room-light',new Vector3(0.35,1,0.25),scene);
   light.intensity=0.95;
+  light.groundColor=Color3.FromHexString('#A5A8A3');
   const materials=new Map<string,StandardMaterial>();
   const material=(color:string,marker=false)=>{
    const key=color+':'+marker;
@@ -45,13 +47,29 @@ export function createBabylonSpatialScene(engine:AbstractEngine,projection:Spati
   for(const room of rooms){
    const {x,z}=room.origin,{width,depth,height}=room.dimensions;
    const cx=x+width/2,cz=z+depth/2;
-   const floor=box('floor:'+room.id,new Vector3(cx,-STYLE.floorThickness/2,cz),{width,depth,height:STYLE.floorThickness},room.kind==='corridor'?'#C9C3B4':'#DFCAA8');
+   const floor=box('floor:'+room.id,new Vector3(cx,-STYLE.floorThickness/2,cz),{width,depth,height:STYLE.floorThickness},room.kind==='corridor'?PALETTE.corridor:PALETTE.floor);
    if(focus.kind==='apartment'){floor.isPickable=true;roomMeshes.set(floor.id,room.id);}
    // Apartment view uses floor outlines rather than duplicate internal walls.
    if(focus.kind==='room'){
     const wallHeight=Math.min(height*STYLE.wallHeightRatio,STYLE.maxWallHeight);
-    box('back-wall:'+room.id,new Vector3(cx,wallHeight/2,z),{width,height:wallHeight,depth:STYLE.wallThickness},'#D2DCD0');
-    box('left-wall:'+room.id,new Vector3(x,wallHeight/2,cz),{width:STYLE.wallThickness,height:wallHeight,depth},'#C6D2C7');
+    const walls={
+     minZ:box('back-wall:'+room.id,new Vector3(cx,wallHeight/2,z),{width,height:wallHeight,depth:STYLE.wallThickness},PALETTE.wallZ),
+     maxZ:box('front-wall:'+room.id,new Vector3(cx,wallHeight/2,z+depth),{width,height:wallHeight,depth:STYLE.wallThickness},PALETTE.wallZ),
+     minX:box('left-wall:'+room.id,new Vector3(x,wallHeight/2,cz),{width:STYLE.wallThickness,height:wallHeight,depth},PALETTE.wallX),
+     maxX:box('right-wall:'+room.id,new Vector3(x+width,wallHeight/2,cz),{width:STYLE.wallThickness,height:wallHeight,depth},PALETTE.wallX),
+    };
+    let previous='';
+    const updateCutaway=()=>{
+     const far=farCutawayWalls({x:cx,z:cz},camera.position);
+     const signature=far.join(':');
+     if(previous===signature)return;
+     previous=signature;
+     for(const side of Object.keys(walls) as CutawaySide[])walls[side].setEnabled(far.includes(side));
+    };
+    camera.getViewMatrix(true);
+    updateCutaway();
+    // Camera position is current after the view matrix is evaluated.
+    camera.onViewMatrixChangedObservable.add(updateCutaway);
    }
   }
   for(const part of parts){
@@ -65,7 +83,7 @@ export function createBabylonSpatialScene(engine:AbstractEngine,projection:Spati
    const highlighted=linked&&zone.id===highlightZoneId;
    const marker=CreateSphere('zone:'+zone.id,{diameter:STYLE.markerDiameter*(highlighted?1.7:1),segments:STYLE.markerSegments},scene);
    marker.position.set(zone.position.x,zone.position.y,zone.position.z);
-   marker.material=material(linked?(highlighted?'#D78B17':'#167B76'):'#969B96',true);
+   marker.material=material(linked?(highlighted?PALETTE.highlight:PALETTE.linked):PALETTE.unlinked,true);
    marker.renderingGroupId=highlighted?2:1;marker.isPickable=linked;
    if(linked&&zone.locationId)markerLocations.set(marker.id,zone.locationId);
   }
