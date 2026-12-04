@@ -35,7 +35,7 @@ const topmostPanel: CollisionDetection = args => pointerWithin(args).sort((a, b)
 
 function MoveHandle({ draft, disabled, label, accessibleName, onChoose }: { draft: PanelTransferDraft; disabled: boolean; label: string; accessibleName: string; onChoose: () => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: JSON.stringify([draft.itemId, draft.allocationId]), data: { draft }, disabled });
-  return <button ref={setNodeRef} type="button" {...attributes} {...listeners} disabled={disabled} onClick={onChoose} aria-label={accessibleName} className={'mt-1 min-h-10 w-full rounded-lg border border-border-hairline text-xs touch-none ' + (isDragging ? 'opacity-50' : 'cursor-grab')}>{label}</button>;
+  return <button ref={setNodeRef} type="button" {...attributes} {...listeners} disabled={disabled} onClick={onChoose} aria-label={accessibleName} className={'mt-1 min-h-11 w-full rounded-lg border border-border-hairline text-xs touch-none ' + (isDragging ? 'opacity-50' : 'cursor-grab')}>{label}</button>;
 }
 
 type View = 'grid' | 'list' | 'compact';
@@ -234,7 +234,7 @@ export function LocationInventoryPanels<T extends LocationInventoryItem & { isCo
         const id = w.nodeId;
         const rows = locationInventoryRows(model, id);
         const view = w.view;
-        return <InventoryWindowFrame key={id} window={w} bounds={bounds} floating={floating} zIndex={paintOrder.findIndex(entry=>entry.nodeId===id)+1} label={breadcrumb(id)} language={language} disabled={transferDisabled} onFocus={()=>{if(desktop)session.focus(id);}} onClose={()=>session.close(id)} onPatch={patch=>session.patch(id,patch,bounds)}>
+        return <InventoryWindowFrame key={id} window={w} bounds={bounds} floating={floating} touchLayout={!desktop} zIndex={paintOrder.findIndex(entry=>entry.nodeId===id)+1} label={breadcrumb(id)} language={language} disabled={transferDisabled} onFocus={()=>{if(desktop)session.focus(id);}} onClose={()=>session.close(id)} onPatch={patch=>session.patch(id,patch,bounds)}>
           <div className="flex flex-wrap gap-1">
             {(['grid', 'compact', 'list'] as const).map(mode => <Button key={mode} type="button" size="sm" variant={view === mode ? 'primary' : 'ghost'} aria-pressed={view === mode} onClick={() => session.patch(id,{view:mode},bounds)}>{t[mode]}</Button>)}
           </div>
