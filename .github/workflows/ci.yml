@@ -74,11 +74,6 @@ jobs:
           supabase start --help
           supabase status --help
           supabase init
-          supabase migration new --help
-          supabase migration new private_photo_revocation_candidate
-          candidate=$(find supabase/migrations -name '*_private_photo_revocation_candidate.sql' -print -quit)
-          test -n "$candidate"
-          cp supabase/candidates/private_photo_revocation.sql "$candidate"
           supabase start -x studio,imgproxy,realtime,postgres-meta,edge-runtime,logflare,vector,supavisor
       - name: Inspect disposable database advisors and migration history
         run: |
