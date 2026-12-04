@@ -397,6 +397,46 @@ try{
  assert.equal(afterRelocation.movements.length,beforeRelocation.movements.length+1);
  console.log('PASS: atomic local relocation changes physical container and model together; preserves descendant records and bindings');
 
+ // Use a real TripDetailPage with an isolated fixture. Two requests compete for five units.
+ await page.evaluate(async spaceId=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('AynAshyaiOfflineDB');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+  try{await new Promise((resolve,reject)=>{
+   const tx=db.transaction(['nodes','trips'],'readwrite'),store=tx.objectStore('nodes');
+   const now=new Date().toISOString();
+   for(const [id,name] of [['pack-bag-a','Packing bag A'],['pack-bag-b','Packing bag B']])store.add({id,name,spaceId,parentId:'fixture-root',kind:'container',locationType:'bag',tags:[],version:1,createdAt:now,updatedAt:now});
+   tx.objectStore('trips').add({id:'packing-fixture',spaceId,name:'Packing fixture',destination:'Away',departureDate:'2026-12-10',travelers:[],status:'upcoming',version:1,createdAt:now,updatedAt:now,bags:[{id:'bag-a',containerNodeId:'pack-bag-a',label:'Packing bag A'},{id:'bag-b',containerNodeId:'pack-bag-b',label:'Packing bag B'}],entries:[
+    {id:'pack-first',belongingId:'fixture-content',quantity:3,state:'planned',previousNodeId:'fixture-inner'},
+    {id:'pack-second',belongingId:'fixture-content',quantity:3,state:'planned',previousNodeId:'fixture-inner'}
+   ]});
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+  });}finally{db.close();}
+ },fixtureId);
+ await page.goto(base+'/trips/packing-fixture');
+ const first=page.locator('[data-packing-entry="pack-first"]'),second=page.locator('[data-packing-entry="pack-second"]');
+ const beforePacking=await readWorkspace(fixtureId);
+ await first.getByRole('button',{name:'+ Packing bag A',exact:true}).click();
+ await first.getByRole('button',{name:'+ Packing bag A',exact:true}).waitFor({state:'detached'});
+ const packed=await readWorkspace(fixtureId);
+ const itemOf=s=>s.belongings.find(b=>b.id==='fixture-content');
+ const entryOf=(s,id)=>s.trips.find(t=>t.id==='packing-fixture').entries.find(e=>e.id===id);
+ const quantity=(s,node)=>itemOf(s).allocations.filter(a=>a.nodeId===node).reduce((n,a)=>n+a.quantity,0);
+ assert.equal(entryOf(packed,'pack-first').state,'packed');
+ assert.equal(quantity(packed,'pack-bag-a'),3);
+ assert.equal(quantity(packed,'fixture-inner'),2);
+ assert.equal(packed.movements.length,beforePacking.movements.length+1);
+ await second.getByRole('button',{name:'+ Packing bag B',exact:true}).click();
+ await page.getByRole('alert').filter({hasText:'Packing update rejected'}).waitFor();
+ assert.deepEqual(await readWorkspace(fixtureId),packed,'rejected partial pack must leave all records unchanged');
+ await first.getByRole('button').filter({hasText:/unpacked/i}).click();
+ await first.getByRole('button',{name:'+ Packing bag A',exact:true}).waitFor();
+ const unpacked=await readWorkspace(fixtureId);
+ assert.equal(entryOf(unpacked,'pack-first').state,'unpacked');
+ assert.equal(quantity(unpacked,'fixture-inner'),5);
+ assert.equal(quantity(unpacked,'pack-bag-a'),0);
+ assert.equal(unpacked.movements.length,packed.movements.length+1);
+ console.log('PASS: real packing and unpacking conserve quantity; competing reservation rejects without any writes');
+
+
  await page.locator('#desktop-space-select').selectOption(originalId);
  await page.goto(base+'/locations');
  await page.setViewportSize({width:390,height:844});
