@@ -412,6 +412,68 @@ try{
   assert.equal(reads,2,'busy reconnect signals must coalesce into one fresh read');
  }finally{releaseRead();await restarted.unroute(routePattern,holdFirst);}
  console.log('PASS: coalesced reconnect refresh reads newer layout after held response');
+ // Actual owner creation, nested contents, offline move and confirmed viewer state.
+ {
+  const waitInventory=async predicate=>{
+   for(let i=0;i<100;i++){const state=await inventory();if(predicate(state))return state;await new Promise(r=>setTimeout(r,100));}
+   throw Error('Expected container inventory state');
+  };
+  const createBox=async(name,parent,type)=>{
+   await restarted.getByLabel('Container name',{exact:true}).fill(name);
+   await restarted.getByLabel('Container location',{exact:true}).selectOption(parent);
+   await restarted.getByLabel('Container type',{exact:true}).selectOption(type);
+   await button(restarted,'Save container').click();
+   const state=await waitInventory(s=>s.items.some(i=>i.name===name));
+   const created=state.items.find(i=>i.name===name);
+   await restarted.getByLabel('Container location',{exact:true}).locator('option[value="'+created.containerNodeId+'"]').waitFor({state:'attached'});
+   return created;
+  };
+  const outer=await createBox('Browser storage box',node,'box');
+  const inner=await createBox('Browser nested bag',outer.containerNodeId,'bag');
+  const nestedId=randomUUID();
+  await rpc(owner,'inventory_create',{...args(owner,space),p_operation_id:randomUUID(),p_entity_id:nestedId,p_kind:'item',p_name:'Nested sweaters',p_node_id:inner.containerNodeId,p_quantity:5});
+  await button(restarted,'Sync / refresh').click();
+  await panelsOwner.getByLabel('Choose location').selectOption(node);await button(restarted,'Open').click();
+  const boxHandle=sourcePanel.getByRole('button',{name:'Drag or choose destination: Browser storage box'});
+  await boxHandle.waitFor();
+  await panelsOwner.getByLabel('Choose location').selectOption(outer.containerNodeId);await button(restarted,'Open').click();
+  const outerPanel=panelsOwner.getByRole('article',{name:/Browser storage box$/});
+  await outerPanel.getByRole('button',{name:'Open contents',exact:true}).click();
+  const innerPanel=panelsOwner.getByRole('article',{name:/Browser nested bag$/});
+  await innerPanel.getByText('Nested sweaters',{exact:true}).waitFor();
+  await panelsOwner.getByLabel('Choose location').selectOption(destination);await button(restarted,'Open').click();
+  const before=await inventory();
+  await restarted.context().setOffline(true);
+  await restarted.getByText('Offline. One layout edit can be saved on this device after loading the layout.',{exact:true}).waitFor();
+  await boxHandle.click();
+  const choices=panelsOwner.getByLabel('Destination',{exact:true});
+  assert.equal(await choices.locator('option[value="'+outer.containerNodeId+'"]').count(),0);
+  assert.equal(await choices.locator('option[value="'+inner.containerNodeId+'"]').count(),0);
+  await choices.selectOption(destination);
+  assert.equal(await panelsOwner.getByLabel('Quantity to move').count(),0);
+  await button(restarted,'Confirm move').click();
+  await restarted.getByText(/Local changes awaiting confirmation/).waitFor();
+  assert.deepEqual(await inventory(),before,'offline container command must not mutate server');
+  await sourcePanel.getByText('Browser storage box',{exact:true}).waitFor();
+  await restarted.context().setOffline(false);
+  const after=await waitInventory(s=>s.nodes.some(n=>n.id===outer.containerNodeId&&n.parentId===destination));
+  const movedBox=after.items.find(i=>i.id===outer.id);
+  assert.equal(movedBox.allocations[0].nodeId,destination);
+  assert.equal(movedBox.version,outer.version+1);
+  for(const id of [inner.id,nestedId])assert.deepEqual(after.items.find(i=>i.id===id),before.items.find(i=>i.id===id));
+  assert.deepEqual(after.nodes.find(n=>n.id===inner.containerNodeId),before.nodes.find(n=>n.id===inner.containerNodeId));
+  await shelf.getByText('Browser storage box',{exact:true}).waitFor();
+  await innerPanel.getByText('Nested sweaters',{exact:true}).waitFor();
+  assert.match(await innerPanel.getAttribute('aria-label'),/Browser shelf.*Browser storage box.*Browser nested bag/);
+  await button(v,'Sync / refresh').click();
+  await v.getByRole('region',{name:'Inventory panels'}).getByLabel('Choose location').selectOption(destination);await button(v,'Open').click();
+  await v.getByRole('article',{name:'Browser shelf'}).getByText('Browser storage box',{exact:true}).waitFor();
+  assert.equal(await button(v,'Save container').count(),0);
+  assert.equal(await v.getByRole('button',{name:'Drag or choose destination: Browser storage box'}).count(),0);
+  assert.equal((await read()).revision,17,'container inventory movement must not edit layout');
+  console.log('PASS: cloud container creation, nested contents, offline queue replay, unchanged descendants and viewer read-only');
+ }
+
  await restarted.setViewportSize({width:390,height:844});
  await restarted.getByRole('button',{name:'التبديل إلى العربية'}).filter({visible:true}).click();
  await restarted.waitForFunction(()=>document.documentElement.dir==='rtl');
