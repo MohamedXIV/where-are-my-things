@@ -161,7 +161,17 @@ try{
  await button(v,'3D').click();
  await v.locator('canvas[aria-label="3D workspace"]').scrollIntoViewIfNeeded();
  await v.locator('canvas[data-render-state="ready"]').waitFor();
+ const viewerReveal=v.locator('canvas[data-render-state="ready"][data-compartment-reveal="'+zone.id+'"]');
+ await viewerReveal.waitFor();
+ await button(v,'Docked panels').click();
+ await button(v,'Close compartment preview').click();
+ await viewerReveal.waitFor({state:'detached'});
+ await v.locator('[aria-label="Linked storage zones"] button[data-spatial-drop-zone="'+zone.id+'"]').click();
+ await viewerReveal.waitFor();
+ assert.equal((await read()).revision,9);
  await panel.waitFor();await button(v,'2D').click();await panel.waitFor();
+ await v.locator('[data-compartment-zone="'+zone.id+'"]').waitFor();
+ console.log('PASS: read-only viewer compartment reveal and close without server mutation');
  assert.equal(await button(v,'Build mode').count(),0);
  console.log('PASS: viewer search, exact storage panel, WebGL and renderer switch');
  await v.locator('#desktop-space-select').selectOption({index:0});
@@ -169,6 +179,7 @@ try{
  await v.locator('strong').filter({hasText:/^Browser drawer$/}).waitFor({state:'detached'});
  assert.equal(await v.getByText(/Located belonging:.*Browser passport/).count(),0);
  assert.equal(await v.locator('svg[aria-label="2D floor plan"]').count(),0);
+ assert.equal(await v.locator('[data-compartment-zone]').count(),0);
  console.log('PASS: workspace switch clears previous layout, search intent and inventory window');
  // A second storage location is linked to a distinct room marker. The drop
  // must open confirmation, not change the allocation before approval.
