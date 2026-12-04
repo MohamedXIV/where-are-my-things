@@ -1416,3 +1416,12 @@ test('trip panel policy permits unrelated transfers while protecting bags, plann
  assert.equal(localTripPanelPolicy('s',[{...trip,bags:[{id:'b',containerNodeId:'missing',label:'Missing'}]}],items,nodes).allowContainers,false);
  assert.equal(localTripPanelPolicy('s',[{...trip,deletedAt:now}],items,nodes).blockedItemIds.size,0);
 });
+
+test('cloud relocation is a server-confirmed queue barrier with exact document and allocation identity',()=>{
+ const base=projectInventory(emptyCloud,cloudPrefix);
+ const row=inventoryCommand('s','relocate-op',{kind:'relocate-container',quantity:1,itemId:'box',itemVersion:1,nodeId:'box-node',nodeVersion:1,allocationId:'exact-allocation',sourceId:'drawer',destinationZoneId:'floor',documentId:'layout',revision:4});
+ assert.deepEqual(projectInventory(base,[row,cloudNode('later')]),base);
+ assert.doesNotThrow(()=>assertEnqueueBatch([],[row]));
+ assert.throws(()=>assertEnqueueBatch([cloudItem],[row]),/empty workspace queue/);
+ assert.throws(()=>assertEnqueueBatch([row],[cloudItem]),/empty workspace queue/);
+});

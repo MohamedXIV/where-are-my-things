@@ -557,6 +557,8 @@ try{
    tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
   });}finally{db.close();}
  },fixtureId);
+ // Raw IndexedDB fixture writes bypass Dexie live-query invalidation; reload explicitly.
+ await page.reload();
  const tripRelocation=page.getByLabel('Relocation container');
  await tripRelocation.locator('option[value="trip-free-box-item"]').waitFor({state:'attached'});
  assert.equal(await tripRelocation.locator('option[value="fixture-box-item"]').count(),0,'ancestor of planned trip content must not relocate');
