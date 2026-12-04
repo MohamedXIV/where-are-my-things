@@ -29,8 +29,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: android-actions/setup-android@v3
       - name: Install Android SDK
         run: |
+          command -v sdkmanager
+          sdkmanager --version
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
       - name: Install pinned web dependencies and generate native project
         run: |
@@ -41,8 +44,8 @@ jobs:
           bun run build
           test -f dist/index.html
           test ! -e dist/sw.js
-          bunx --no-install cap add android
-          bunx --no-install cap sync android
+          ./node_modules/.bin/cap add android
+          ./node_modules/.bin/cap sync android
           test -f android/app/src/main/assets/public/index.html
           test ! -e android/app/src/main/assets/public/sw.js
       - name: Verify generated native settings and assemble debug APK
