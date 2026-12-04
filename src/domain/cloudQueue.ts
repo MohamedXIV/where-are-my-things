@@ -10,7 +10,7 @@ export type CloudCommand =
  | {kind:'photo'; id:string; spaceId:string; payload:PendingPhoto; conflict?:boolean}
  | {kind:'travel'; id:string; spaceId:string; payload:TravelCommand; conflict?:boolean};
 export type QueueRow=CloudCommand & {sequence?:number};
-export function isContainerCommand(row:CloudCommand){return row.kind==='inventory'&&(row.payload.command.kind==='create-container'||row.payload.command.kind==='move-container');}
+export function isContainerCommand(row:CloudCommand){return row.kind==='inventory'&&(row.payload.command.kind==='create-container'||row.payload.command.kind==='move-container'||row.payload.command.kind==='relocate-container');}
 
 export function inventoryCommand(spaceId:string,id:string,command:InventoryCommand):CloudCommand{
  return {kind:'inventory',id,spaceId,payload:{spaceId,operationId:id,command}};
@@ -34,7 +34,7 @@ export function projectInventory(base:InventorySnapshot,queue:CloudCommand[]):In
   }
   const c=row.payload.command;
   // Identity-aware container operations are confirmed by the server, never projected.
-  if(c.kind==='create-container'||c.kind==='move-container')break;
+  if(c.kind==='create-container'||c.kind==='move-container'||c.kind==='relocate-container')break;
   if(c.kind==='create'){
    if(c.nodeId&&!next.nodes.some(n=>n.id===c.nodeId))break;
    if(c.entityKind==='node'){
