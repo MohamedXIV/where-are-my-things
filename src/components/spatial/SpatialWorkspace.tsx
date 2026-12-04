@@ -13,6 +13,7 @@ import type { ReactNode } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import { LocationInventoryPanels } from '../inventory/LocationInventoryPanels';
 import { Button } from '../ui/button';
+import { SpatialOpeningEditor } from './SpatialOpeningEditor';
 import { SpatialBuildControls } from './SpatialBuildControls';
 import { SpatialFloorPlan } from './SpatialFloorPlan';
 import { SpatialRendererBoundary } from './SpatialRendererBoundary';
@@ -112,6 +113,7 @@ export function SpatialWorkspace<T extends WorkspaceItem,N extends SearchNode>({
    <Button type="button" size="sm" variant="outline" onClick={()=>setDismissedKey(searchRequestKey)}>{searchCopy.clear}</Button>
   </div>}
   {doc&&build&&canEdit&&<SpatialBuildControls key={doc.id} document={doc} nodes={model.nodes} language={language} save={save} writeBlocked={writeBlocked}/>}
+  {doc&&build&&canEdit&&mode==='local'&&<SpatialOpeningEditor key={doc.id} document={doc} language={language} save={save} writeBlocked={writeBlocked}/>}
   <LocationInventoryPanels model={model} reveal={target&&searchRequestKey?{key:searchRequestKey,nodeId:target.request.nodeId,itemId:target.request.itemId}:undefined} transfer={{...transfer,disabled:transfer.disabled||(build&&canEdit)}} renderPhoto={renderPhoto} worldDrop={worldTargets.length?{targets:worldTargets,pickCanvas:(canvas,x,y)=>dropPicker.current?.(canvas,x,y)??null}:undefined}
     renderWorkspace={doc&&show?(openLocation)=>renderer==='3d'&&doc.rooms.length>0?<SpatialRendererBoundary language={language} onFallback={fallback}><Suspense fallback={<p role="status" className="p-4 text-sm text-ink-muted">{viewCopy.loading}</p>}><SpatialRoom3D document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build||!canEdit} edit={build&&canEdit?{blocked:writeBlocked,save}:undefined} registerDropPicker={registerDropPicker} onFallback={fallback}/></Suspense></SpatialRendererBoundary>:<SpatialFloorPlan document={doc} focus={focus} onFocus={setFocus} spaceId={spaceId} highlightZoneId={highlightZoneId} allowedLocations={allowed} openLocation={openLocation} language={language} interactive={!build}/>:undefined}/>
  </div>;
