@@ -36,7 +36,7 @@ const openingSchema=z.object({
  offset:z.number().min(0).max(100),width:dimension,height:dimension,sill:z.number().min(0).max(100),
 }).strict();
 
-const furnitureSchema = z.object({
+export const furnitureSchema = z.object({
   id, roomId: id, templateId: id,
   name: label, nameAr: label.optional(),
   position: point, dimensions, yawDegrees: yaw,
@@ -94,6 +94,7 @@ export const spatialDocumentSchema = z.object({
   doc.furniture.forEach((item,index) => {
     if (!rooms.has(item.roomId)) ctx.addIssue({ code:'custom', path:['furniture',index,'roomId'], message:'Missing room' });
   });
+  const furnitureById=new Map(doc.furniture.map(item=>[item.id,item]));
   const templateSlots = new Set<string>();
   doc.zones.forEach((zone,index) => {
     if(zone.templateSlot!==undefined){
@@ -102,6 +103,64 @@ export const spatialDocumentSchema = z.object({
         const key=JSON.stringify([zone.anchor.furnitureId,zone.templateSlot]);
         if(templateSlots.has(key))ctx.addIssue({code:'custom',path:['zones',index,'templateSlot'],message:'Duplicate furniture template slot'});
         templateSlots.add(key);
+        const item=furnitureById.get(zone.anchor.furnitureId),spec=item&&subdivisionSpec(item.templateId),count=item?.customization?.count;
+        if(spec&&count!==undefined){
+          const slot=new RegExp('^'+spec.kind+'-([1-9][0-9]*)
+      }
+    }
+    if (zone.anchor.kind === 'room' ? !rooms.has(zone.anchor.roomId) : !furniture.has(zone.anchor.furnitureId)) {
+      ctx.addIssue({ code:'custom', path:['zones',index,'anchor'], message:'Missing spatial anchor' });
+    }
+  });
+});
+
+export type SpatialDocument = z.infer<typeof spatialDocumentSchema>;
+export type SpatialOpening=z.infer<typeof openingSchema>;
+export type SpatialRoom = z.infer<typeof roomSchema>;
+export type SpatialFurniture = z.infer<typeof furnitureSchema>;
+export type SpatialZone = z.infer<typeof zoneSchema>;
+export type SpatialPoint = z.infer<typeof point>;
+export type GroundPoint = z.infer<typeof ground>;
+
+export function parseSpatialDocument(input: unknown, spaceId: string): SpatialDocument {
+  const doc = spatialDocumentSchema.parse(input);
+  if (doc.spaceId !== spaceId) throw new Error('Spatial workspace changed');
+  return doc;
+}
+
+/** A missing or revoked binding must not open a panel. It is retained for explicit repair. */
+export function resolveZoneLocation(doc: SpatialDocument, zoneId: string, spaceId: string, allowedLocations: ReadonlySet<string>): string | null {
+  if (doc.spaceId !== spaceId) return null;
+  const locationId = doc.zones.find(zone => zone.id === zoneId)?.locationId;
+  return locationId && allowedLocations.has(locationId) ? locationId : null;
+}
+
+/** Use when admitting new spatial edits; persisted stale references remain inspectable. */
+export function assertSpatialBindings(doc: SpatialDocument, spaceId: string, allowedLocations: ReadonlySet<string>) {
+  if (doc.spaceId !== spaceId) throw new Error('Spatial workspace changed');
+  if (doc.zones.some(zone => zone.locationId !== null && !allowedLocations.has(zone.locationId))) throw new Error('Unavailable inventory binding');
+}
+
+/** Visual transforms never emit inventory commands. Revision is for the spatial document only. */
+export function editFurnitureTransform(doc: SpatialDocument, expectedRevision: number, furnitureId: string, transform: Pick<SpatialFurniture,'position'|'yawDegrees'|'dimensions'>): SpatialDocument {
+  if (doc.revision !== expectedRevision) throw new Error('Spatial revision conflict');
+  const previous=doc.furniture.find(item=>item.id===furnitureId);
+  if (!previous) throw new Error('Furniture unavailable');
+  const item={...previous,position:transform.position,yawDegrees:transform.yawDegrees,dimensions:transform.dimensions};
+  return spatialDocumentSchema.parse({...doc,revision:doc.revision+1,furniture:doc.furniture.map(f=>f.id===furnitureId?item:f),zones:rescaleFurnitureZones(doc.zones,item)});
+}
+
+/** Bound zones require explicit repair/unbinding before visual removal. Never touch inventory rows. */
+export function removeVisualFurniture(doc: SpatialDocument, expectedRevision: number, furnitureId: string): SpatialDocument {
+  if (doc.revision !== expectedRevision) throw new Error('Spatial revision conflict');
+  if (!doc.furniture.some(item => item.id === furnitureId)) throw new Error('Furniture unavailable');
+  const attached = (zone: SpatialZone) => zone.anchor.kind === 'furniture' && zone.anchor.furnitureId === furnitureId;
+  if (doc.zones.some(zone => attached(zone) && zone.locationId !== null)) throw new Error('Furniture has bound storage zones');
+  return spatialDocumentSchema.parse({...doc,revision:doc.revision+1,furniture:doc.furniture.filter(item=>item.id!==furnitureId),zones:doc.zones.filter(zone=>!attached(zone))});
+}
+).exec(zone.templateSlot);
+          if(slot&&Number(slot[1])>count)ctx.addIssue({code:'custom',path:['zones',index,'templateSlot'],message:'Subdivision slot exceeds configured count'});
+        }
       }
     }
     if (zone.anchor.kind === 'room' ? !rooms.has(zone.anchor.roomId) : !furniture.has(zone.anchor.furnitureId)) {
