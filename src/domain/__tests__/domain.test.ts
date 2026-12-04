@@ -1,3 +1,4 @@
+import {compartmentReveal,resolveCompartmentZone} from '../compartmentReveal';
 import {editOpening,removeOpening,wallPoint,wallSegments} from '../spatialOpenings';
 import {farCutawayWalls} from '../spatialPresentation';
 import {worldStorageTargets,resolveWorldStorageTarget,worldTransferStillValid} from '../spatialTransfer';
@@ -1231,4 +1232,58 @@ test('legacy furniture palette-only edits do not fabricate missing slots',()=>{
  const edited=customizeFurniture(doc,1,'desk',{palette:'white'},()=>{throw Error('unexpected slot');});
  assert.deepEqual(edited.zones,doc.zones);
  assert.equal(edited.furniture[0].customization?.palette,'white');
+});
+
+test('compartment reveal is scoped, reversible, rotated and never mutates inventory bindings',()=>{
+ const base=spatialFixture(),template=furnitureTemplate('drawer-unit-v1')!;
+ const item={id:'reveal-drawers',roomId:base.rooms[0].id,templateId:template.id,name:'Drawers',dimensions:template.dimensions,position:{x:1,y:0,z:1},yawDegrees:90};
+ let seq=0;const added=addTemplateFurniture(base,1,item,()=> 'reveal-slot-'+(++seq));
+ const zone=added.zones.find(z=>z.templateSlot==='drawer-1'&&z.anchor.kind==='furniture'&&z.anchor.furnitureId===item.id)!;
+ const doc={...added,zones:added.zones.map(z=>z.id===zone.id?{...z,locationId:'drawer'}:z)};
+ const before=JSON.stringify(doc),focus={kind:'object' as const,furnitureId:item.id},allowed=new Set(['drawer']),selection={zoneId:zone.id,nodeId:'drawer'};
+ assert.equal(resolveCompartmentZone(doc,doc.spaceId,focus,allowed,selection)?.id,zone.id);
+ const reveal=compartmentReveal(doc,doc.spaceId,focus,allowed,selection)!;
+ assert.equal(reveal.kind,'drawer');assert.equal(reveal.boxes.length,3);
+ assert.ok(reveal.offset.x<0&&Math.abs(reveal.offset.z)<1e-9);
+ assert.equal(compartmentReveal(doc,'foreign',focus,allowed,selection),null);
+ assert.equal(compartmentReveal(doc,doc.spaceId,focus,new Set(),selection),null);
+ assert.equal(compartmentReveal(doc,doc.spaceId,focus,allowed,{...selection,nodeId:'other'}),null);
+ assert.equal(compartmentReveal(doc,doc.spaceId,{kind:'object',furnitureId:base.furniture[0].id},allowed,selection),null);
+ assert.equal(compartmentReveal(doc,doc.spaceId,{kind:'apartment'},allowed,selection),null);
+ const engine=new NullEngine();
+ try{
+  const result=createBabylonSpatialScene(engine,projectSpatialView(doc,focus)!,allowed);
+  const face=result.scene.getMeshById(reveal.partId)!;
+  const original=face.position.clone(),marker=result.scene.getMeshById('zone:'+zone.id)!;
+  const markerPosition=marker.position.clone(),meshCount=result.scene.meshes.length;
+  assert.equal(result.setCompartmentReveal(reveal),true);
+  assert.equal(result.scene.meshes.length,meshCount+3);
+  assert.ok(Math.abs(face.position.x-original.x-reveal.offset.x)<1e-9);
+  assert.ok(result.scene.meshes.filter(m=>m.id.startsWith('compartment-reveal:')).every(m=>!m.isPickable));
+  assert.equal(result.markerLocations.get(marker.id),'drawer');
+  assert.deepEqual(marker.position.asArray(),markerPosition.asArray());
+  assert.equal(result.setCompartmentReveal(reveal),true);
+  assert.equal(result.scene.meshes.length,meshCount+3);
+  assert.equal(result.setCompartmentReveal({...reveal,nodeId:'other'}),false);
+  assert.deepEqual(face.position.asArray(),original.asArray());
+  assert.equal(result.scene.meshes.length,meshCount);
+  assert.equal(result.setCompartmentReveal(reveal),true);
+  assert.equal(result.setCompartmentReveal(null),false);
+  assert.deepEqual(face.position.asArray(),original.asArray());
+  assert.equal(result.scene.meshes.length,meshCount);
+  result.scene.dispose();
+ }finally{engine.dispose();}
+ assert.equal(JSON.stringify(doc),before);
+});
+
+test('shelf reveal highlights one shelf without moving a furniture part',()=>{
+ const base=spatialFixture(),template=furnitureTemplate('shelf-v1')!;
+ const item={id:'reveal-shelf',roomId:base.rooms[0].id,templateId:template.id,name:'Shelves',dimensions:template.dimensions,position:{x:1,y:0,z:1},yawDegrees:0};
+ let seq=0;const added=addTemplateFurniture(base,1,item,()=> 'shelf-reveal-'+(++seq));
+ const zone=added.zones.find(z=>z.templateSlot==='shelf-2')!;
+ const doc={...added,zones:added.zones.map(z=>z.id===zone.id?{...z,locationId:'drawer'}:z)};
+ const reveal=compartmentReveal(doc,doc.spaceId,{kind:'object',furnitureId:item.id},new Set(['drawer']),{zoneId:zone.id,nodeId:'drawer'})!;
+ assert.equal(reveal.kind,'shelf');assert.equal(reveal.boxes.length,1);
+ assert.deepEqual(reveal.offset,{x:0,y:0,z:0});
+ assert.equal(reveal.partId,JSON.stringify([item.id,'shelf-1']));
 });
