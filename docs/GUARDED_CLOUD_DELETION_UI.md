@@ -1,0 +1,3 @@
+# Guarded cloud deletion UI
+
+Stacked on #96. Feature flag VITE_CLOUD_ITEM_DELETION_ALPHA. Ordinary item deletion is a versioned durable command, exclusive within its workspace queue. The last confirmed item remains visible until a server receipt; no optimistic disappearance. Conflicts use existing recovery archive. UI hides or disables action for viewer, container, trip-linked/lent and queued changes; server remains authoritative for template dependencies and cross-device races. Browser checks real binary photos, viewer read-only, canceled confirmation, offline intent, reconnect, server snapshot and revoked access. No container deletion or physical erasure claims, no hosted activation.

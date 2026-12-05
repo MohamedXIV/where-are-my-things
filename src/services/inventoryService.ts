@@ -19,6 +19,7 @@ export type InventoryCommand =
  | {kind:'create-container';itemId:string;containerNodeId:string;name:string;parentId:string;containerType:'box'|'bag'}
  | {kind:'move-container';itemId:string;version:number;containerNodeId:string;nodeVersion:number;allocationId:string;fromNodeId:string;toNodeId:string;quantity:1}
  | ({kind:'relocate-container';quantity:1}&RelocationRequest)
+ | {kind:'delete-item';itemId:string;version:number}
  | {kind:'edit';itemId:string;version:number;details:ItemDetails}
  | {kind:'move'; itemId:string; version:number; fromNodeId:string|null; fromState:'stored'|'unknown'|'lent'; fromLentTo:string|null; toNodeId:string|null; toState?:'stored'|'unknown'|'lent'; lentTo?:string|null; note?:string|null; quantity:number};
 export interface PendingInventory {
@@ -46,6 +47,7 @@ export async function pushInventory(actorId:string,pending:PendingInventory){
  : p.kind==='create-container'?await rpc('inventory_create_container',{...common,p_item_id:p.itemId,p_container_node_id:p.containerNodeId,p_name:p.name,p_parent_id:p.parentId,p_type:p.containerType})
  : p.kind==='move-container'?await rpc('inventory_move_container',{...common,p_item_id:p.itemId,p_expected_version:p.version,p_container_node_id:p.containerNodeId,p_expected_node_version:p.nodeVersion,p_allocation_id:p.allocationId,p_from_node_id:p.fromNodeId,p_to_node_id:p.toNodeId})
  : p.kind==='relocate-container'?await rpc('inventory_relocate_container',{...common,p_item_id:p.itemId,p_expected_version:p.itemVersion,p_container_node_id:p.nodeId,p_expected_node_version:p.nodeVersion,p_allocation_id:p.allocationId,p_from_node_id:p.sourceId,p_document_id:p.documentId,p_expected_revision:p.revision,p_destination_zone_id:p.destinationZoneId})
+ : p.kind==='delete-item'?await rpc('inventory_delete_item',{...common,p_item_id:p.itemId,p_expected_version:p.version})
  : p.kind==='edit'?await rpc('edit_item_details',{...common,p_item_id:p.itemId,p_version:p.version,p_details:p.details})
  : await rpc('inventory_move',{...common,p_belonging_id:p.itemId,p_expected_version:p.version,p_from_node_id:p.fromNodeId,p_from_state:p.fromState,p_from_lent_to:p.fromLentTo,p_to_node_id:p.toNodeId,p_to_state:moveDestination(p).state,p_lent_to:moveDestination(p).lentTo,p_quantity:p.quantity,p_note:moveDestination(p).note});
  return z.object({status:z.enum(['ok','already_processed','conflict'])}).parse(result).status;
