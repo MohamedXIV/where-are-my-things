@@ -570,6 +570,33 @@ try{
  await restarted.getByText(/Local changes awaiting confirmation/).waitFor({state:'detached'});
  assert.equal((await photoList(owner)).length,0,'cancelled queued photo was not uploaded');
  console.log('PASS: durable offline photo cancellation and reconnect without uploading');
+
+ // Server-confirmed deletion: local durable intent does not hide the item before acknowledgment.
+ const deletionId=randomUUID();
+ await rpc(owner,'inventory_create',{...args(owner,space),p_operation_id:randomUUID(),p_entity_id:deletionId,p_kind:'item',p_name:'Browser deletion fixture',p_node_id:destination,p_quantity:2});
+ const deletionPhotoId=randomUUID();
+ const deletionPair=await rpc(owner,'photo_reserve_pair',{...args(owner,space),p_item_id:deletionId,p_photo_id:deletionPhotoId,p_byte_size:jpeg.length,p_thumb_byte_size:jpeg.length});
+ for(const path of [deletionPair.path,deletionPair.thumbPath]){
+  const response=await fetch(new URL('/storage/v1/object/space-photos/'+path,api),{method:'POST',headers:{apikey:anon,Authorization:'Bearer '+owner.session.access_token,'Content-Type':'image/jpeg','x-upsert':'false'},body:jpeg});assert.ok(response.ok);await response.arrayBuffer();
+ }
+ assert.equal((await rpc(owner,'photo_finalize',{...args(owner,space),p_photo_id:deletionPhotoId})).status,'ready');
+ const deletionSnapshot=()=>rpc(owner,'workspace_snapshot',args(owner,space));
+ await v.goto(base.origin+'/items/'+deletionId);await v.locator('#desktop-space-select').selectOption(space);await v.getByRole('button',{name:'View photo 1',exact:true}).waitFor();
+ assert.equal(await button(v,'Delete').count(),0);
+ await restarted.goto(base.origin+'/items/'+deletionId);await restarted.locator('#desktop-space-select').selectOption(space);await button(restarted,'Delete').waitFor();
+ await button(restarted,'Delete').click();await restarted.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
+ assert.ok((await deletionSnapshot()).items.some(i=>i.id===deletionId));
+ await restarted.context().setOffline(true);
+ await button(restarted,'Delete').click();await restarted.getByRole('dialog').getByRole('button',{name:'Delete',exact:true}).click();
+ await restarted.getByText(/Local changes awaiting confirmation/).waitFor();
+ assert.ok((await deletionSnapshot()).items.some(i=>i.id===deletionId),'offline intent not sent');
+ assert.ok(await button(restarted,'Delete').isDisabled(),'queued deletion blocks repeated action');
+ await restarted.context().setOffline(false);
+ await restarted.getByText(/Local changes awaiting confirmation/).waitFor({state:'detached'});
+ assert.ok(!(await deletionSnapshot()).items.some(i=>i.id===deletionId),'server confirms deletion');
+ await button(v,'Sync / refresh').click();await v.getByRole('button',{name:'View photo 1',exact:true}).waitFor({state:'detached'});
+ for(const path of [deletionPair.path,deletionPair.thumbPath]){const response=await fetch(new URL('/storage/v1/object/authenticated/space-photos/'+path,api),{headers:{apikey:anon,Authorization:'Bearer '+viewer.session.access_token}});assert.ok(!response.ok,'revoked bytes inaccessible');await response.arrayBuffer();}
+ console.log('PASS: cloud ordinary deletion UI, cancel, offline durable intent, server confirmation and viewer refresh');
  await restarted.goto(base.origin+'/locations');await restarted.locator('#desktop-space-select').selectOption(space);await ready(restarted);
  console.log('PASS: ready photo removal confirmation, viewer denial, server receipt and refreshed list');
  await restarted.setViewportSize({width:390,height:844});

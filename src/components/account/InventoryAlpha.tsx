@@ -32,7 +32,7 @@ import { ConflictReview } from './ConflictReview';
 import { archiveBlockedQueue } from '../../services/conflictRecovery';
 import { cloudInventoryCache as cache, type ConflictArchive } from '../../db/cloudInventoryCache';
 import { isAccessDenied,type InventoryCommand,type InventorySnapshot } from '../../services/inventoryService';
-import { inventoryCommand, photoCommand, travelCommand, projectInventory, isContainerCommand, type CloudCommand } from '../../domain/cloudQueue';
+import { inventoryCommand, photoCommand, travelCommand, projectInventory, isExclusiveInventoryCommand, type CloudCommand } from '../../domain/cloudQueue';
 import { synchronizeCloudSpace } from '../../services/cloudSyncEngine';
 import {revokeReadyPhoto,type PendingPhoto} from '../../services/photoService';
 import { useAppStore } from '../../store/useAppStore';
@@ -55,7 +55,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  const nodesMap=useMemo(()=>new Map(snap?.nodes.map(n=>[n.id,n])??[]),[snap]);
  const blocked=pending.some(p=>p.conflict);
  const travelPending=pending.some(p=>p.kind==='travel');
- const containerPending=pending.some(isContainerCommand);
+ const exclusivePending=pending.some(isExclusiveInventoryCommand);
  const [relocationRefresh,setRelocationRefresh]=useState(0);
  const relocationEnabled=import.meta.env.VITE_CLOUD_RELOCATION_ALPHA==='true';
  const containersEnabled=import.meta.env.VITE_CLOUD_CONTAINERS_ALPHA==='true';
@@ -98,7 +98,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   return()=>{active.current=false;window.removeEventListener('online',reconnect);document.removeEventListener('visibilitychange',resume);};
  },[actorId,spaceId,canWrite]);
  async function enqueue(row:CloudCommand){
-  if(!canWrite||blocked||travelPending||containerPending||!confirmed||error==='denied')return;
+  if(!canWrite||blocked||travelPending||exclusivePending||!confirmed||error==='denied')return;
   await run(async()=>{
    await cache.enqueue(actorId,row);
    if(!active.current)return;
@@ -109,7 +109,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   });
  }
  async function capture(command:InventoryCommand,photos:DraftPhoto[]=[]){
-  if(!active.current||!canWrite||blocked||travelPending||containerPending||!confirmed||error==='denied'||lock.current)throw new Error('Queue unavailable');
+  if(!active.current||!canWrite||blocked||travelPending||exclusivePending||!confirmed||error==='denied'||lock.current)throw new Error('Queue unavailable');
   lock.current=true;setBusy(true);setError(null);
   try{
    const rows=[inventoryCommand(spaceId,crypto.randomUUID(),command)];
@@ -122,7 +122,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   await enqueue(inventoryCommand(spaceId,crypto.randomUUID(),command));
  }
  async function queuePhoto(p:PendingPhoto){
-  if(!active.current||!canWrite||blocked||travelPending||containerPending||!confirmed||error==='denied'||lock.current)throw new Error('Queue unavailable');
+  if(!active.current||!canWrite||blocked||travelPending||exclusivePending||!confirmed||error==='denied'||lock.current)throw new Error('Queue unavailable');
   lock.current=true;setBusy(true);
   try{await cache.enqueue(actorId,photoCommand(p));}finally{lock.current=false;if(active.current)setBusy(false);}
   if(active.current)void run(async()=>{setPending(await cache.list(actorId,spaceId));if(navigator.onLine)await synchronize();else setStale(true);});
@@ -146,7 +146,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  }
  async function enqueueCheckedMove(request:MoveRequest){
   const current=snap?.items.find(i=>i.id===request.itemId);
-  if(!active.current||!canWrite||blocked||travelPending||containerPending||!confirmed||error==='denied'||lock.current||!current||current.version!==request.version||panelPolicy.blockedItemIds.has(current.id)||[request.fromNodeId,request.toNodeId].some(id=>id!==null&&panelPolicy.blockedNodeIds.has(id)))throw new Error('Move unavailable; refresh first');
+  if(!active.current||!canWrite||blocked||travelPending||exclusivePending||!confirmed||error==='denied'||lock.current||!current||current.version!==request.version||panelPolicy.blockedItemIds.has(current.id)||[request.fromNodeId,request.toNodeId].some(id=>id!==null&&panelPolicy.blockedNodeIds.has(id)))throw new Error('Move unavailable; refresh first');
   if(request.toState==='stored'&&!snap?.nodes.some(n=>n.id===request.toNodeId))throw new Error('Destination unavailable');
   let command:InventoryCommand;
   if(current.isContainer){
@@ -186,11 +186,23 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
  }
  const photoPreview=(id:string)=>{const path=confirmed?.photoPreviews?.find(p=>p.itemId===id)?.path;const row=pending.find(p=>p.kind==='photo'&&p.payload.itemId===id&&!p.payload.cancelRequested&&p.payload.thumb);return {path,blob:!path&&row?.kind==='photo'?row.payload.thumb:undefined};};
  const detailItem=snap?.items.find(i=>i.id===detailId);
+ function canDeleteItem(id:string){
+  const current=confirmed?.items.find(i=>i.id===id);
+  return !!current&&!!confirmed?.trips&&pending.length===0&&!current.isContainer&&!current.containerNodeId&&!current.allocations.some(a=>a.state==='lent'||a.nodeId!==null&&panelPolicy.blockedNodeIds.has(a.nodeId))&&!panelPolicy.blockedItemIds.has(id);
+ }
+ async function deleteItem(id:string,version:number){
+  if(!active.current||!canWrite||lock.current||error==='denied'||!canDeleteItem(id)||confirmed?.items.find(i=>i.id===id)?.version!==version)throw Error('Item changed or protected');
+  lock.current=true;setBusy(true);setError(null);
+  try{
+   await cache.enqueue(actorId,inventoryCommand(spaceId,crypto.randomUUID(),{kind:'delete-item',itemId:id,version}));
+  }finally{lock.current=false;if(active.current)setBusy(false);}
+  if(active.current)void run(async()=>{setPending(await cache.list(actorId,spaceId));if(navigator.onLine)await synchronize();else setStale(true);});
+ }
  async function editDetails(id:string,version:number,details:ItemDetails){
   if(!detailItem||detailItem.id!==id||detailItem.version!==version||detailItem.isContainer)throw new Error('Item changed');
   await capture({kind:'edit',itemId:id,version,details});
  }
- const disabled=busy||blocked||travelPending||containerPending||!canWrite||!snap||error==='denied';
+ const disabled=busy||blocked||travelPending||exclusivePending||!canWrite||!snap||error==='denied';
  const spatialEnabled=import.meta.env.VITE_CLOUD_SPATIAL_ALPHA==='true';
  const spatialCanStage=!disabled&&pending.length===0&&!!confirmed;
  const spatial=useCloudSpatialDocument(actorId,spaceId,spatialEnabled,page==='locations'||page==='search',{canStage:spatialCanStage,canReplay:spatialCanStage&&!stale,allowed:new Set(confirmed?.nodes.map(n=>n.id)??[])});
@@ -226,7 +238,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   {snap&&stale&&<p className="text-xs text-ink-muted">{t.cached}</p>}
   {confirmed&&pending.length>0&&<div className="rounded-xl bg-accent-soft p-3 text-sm space-y-2">
     <p>{pending.length} · {blocked?t.conflict:t.queued}</p>
-    <ol className="list-decimal ps-5 space-y-1 text-xs">{pending.slice(0,8).map(row=><li key={row.id}>{row.kind==='photo'?t.photo:row.kind==='travel'?t.travel:(row.payload.command.kind==='create'||row.payload.command.kind==='create-container')?row.payload.command.name:row.payload.command.kind==='edit'?translate('common.edit'):t.move}{row.conflict?' — '+t.conflict:''}</li>)}</ol>
+    <ol className="list-decimal ps-5 space-y-1 text-xs">{pending.slice(0,8).map(row=><li key={row.id}>{row.kind==='photo'?t.photo:row.kind==='travel'?t.travel:(row.payload.command.kind==='create'||row.payload.command.kind==='create-container')?row.payload.command.name:row.payload.command.kind==='edit'?translate('common.edit'):row.payload.command.kind==='delete-item'?translate('common.delete'):t.move}{row.conflict?' — '+t.conflict:''}</li>)}</ol>
     {pending.length>8&&<p className="text-xs">+{pending.length-8}</p>}
   </div>}
   {confirmed&&<ConflictReview rows={pending} archives={archives} canResolve={canWrite&&navigator.onLine&&!!navigator.locks&&error!=='denied'} busy={busy} onArchive={async(expectedIds)=>{
@@ -240,7 +252,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
   {!snap?<p className="text-sm text-ink-muted">{busy?t.loading:''}</p>:<>
    {page==='home'&&<WorkspaceOverview snapshot={snap} canWrite={canWrite}/>}
    {page==='search'&&readModel&&<InventorySearchView key={readModel.scope} model={readModel} renderResult={i=><div className="flex items-center gap-3 py-3 border-b border-border-hairline"><CloudPhotoSurface {...photoPreview(i.id)} alt={i.name} category={i.category} className="h-14 w-16 shrink-0 rounded-xl"/><div className="min-w-0 flex-1"><Link className="block font-semibold text-sm hover:underline" to={'/items/'+i.id}>{language==='ar'?i.nameAr||i.name:i.name} · {i.quantity}{i.unit?' '+i.unit:''}</Link>{i.allocations.map(a=><p key={a.id} className="text-xs text-ink-muted">{a.state==='lent'?t.lent+': '+a.lentTo:location(a.nodeId)} · {a.quantity}</p>)}{spatialEnabled&&spatial.loaded&&spatial.status!=='denied'&&spatialSearchTargets(readModel,spatial.document,i.id).map(target=><Link key={JSON.stringify([target.request.nodeId,target.request.zoneId])} to="/locations" state={{spatialSearch:target.request}} className="block rounded-lg border border-border-hairline p-2 mt-1 text-xs text-accent hover:bg-accent-soft">{target.focus?(language==='ar'?'عرض على المخطط':'Show on layout'):(language==='ar'?'فتح مكان التخزين':'Open storage location')}: {location(target.request.nodeId)}{target.zoneName?' · '+(language==='ar'?target.zoneNameAr||target.zoneName:target.zoneName):''} · ×{target.quantity}</Link>)}</div>{canWrite&&<Button variant="outline" size="sm" disabled={disabled||i.isContainer||panelPolicy.blockedItemIds.has(i.id)} onClick={()=>{setMoveId(i.id);}}>{t.move}</Button>}</div>}/>}
-   {page==='items'&&detailId&&(detailItem?<CloudItemDetails key={detailItem.id} actorId={actorId} spaceId={spaceId} item={detailItem} preview={photoPreview(detailItem.id)} snapshot={snap} confirmedVersion={confirmed?.items.find(i=>i.id===detailItem.id)?.version} disabled={disabled} canWrite={canWrite} canMove={!detailItem.isContainer&&!panelPolicy.blockedItemIds.has(detailItem.id)} onMove={()=>setMoveId(detailItem.id)} write={editDetails}/>:<p>{translate('common.noResults')} <Link to="/items">{translate('common.back')}</Link></p>)}
+   {page==='items'&&detailId&&(detailItem?<CloudItemDetails key={detailItem.id} actorId={actorId} spaceId={spaceId} item={detailItem} preview={photoPreview(detailItem.id)} snapshot={snap} confirmedVersion={confirmed?.items.find(i=>i.id===detailItem.id)?.version} disabled={disabled} canWrite={canWrite} canMove={!detailItem.isContainer&&!panelPolicy.blockedItemIds.has(detailItem.id)} onMove={()=>setMoveId(detailItem.id)} write={editDetails} canDelete={canDeleteItem(detailItem.id)} remove={import.meta.env.VITE_CLOUD_ITEM_DELETION_ALPHA==='true'?deleteItem:undefined}/>:<p>{translate('common.noResults')} <Link to="/items">{translate('common.back')}</Link></p>)}
    {page==='items'&&!detailId&&<>
    <Input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(e.target.value)}/>
    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -271,7 +283,7 @@ export function InventoryAlpha({actorId,spaceId,canWrite,page}:{actorId:string;s
    {page==='locations'&&<div className="grid gap-2 sm:grid-cols-2">{snap.nodes.map(n=><div key={n.id} className="rounded-xl border border-border-hairline bg-surface p-3"><strong className="block text-sm">{n.name}</strong><p className="text-xs text-ink-muted">{location(n.id)}</p></div>)}</div>}
    {page==='trips'&&<TravelAlpha snapshot={confirmed!} canWrite={canWrite&&!busy&&!blocked&&pending.length===0} enqueue={async (command:TravelCommand)=>{if(pending.length) return; await enqueue(travelCommand(spaceId,crypto.randomUUID(),command));}} />}
    {page==='capture'&&canWrite&&<CloudCaptureForm nodes={moveDestinations} disabled={disabled} write={capture}/>}
-   {page==='items'&&detailId&&detailItem&&<PhotoAlpha key={detailId} fixedItemId={detailId} actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!containerPending&&!busy} items={detailId?snap.items.filter(i=>i.id===detailId):snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo'&&p.payload.itemId===detailId).length} enqueue={queuePhoto} pendingPhotos={pending.flatMap(p=>p.kind==='photo'&&p.payload.itemId===detailId?[p.payload]:[])} cancelPending={import.meta.env.VITE_CLOUD_PHOTO_CANCEL_ALPHA==='true'?cancelPendingPhoto:undefined} revoke={import.meta.env.VITE_CLOUD_PHOTO_REVOCATION_ALPHA==='true'?removeReadyPhoto:undefined} />}
+   {page==='items'&&detailId&&detailItem&&<PhotoAlpha key={detailId} fixedItemId={detailId} actorId={actorId} spaceId={spaceId} canWrite={canWrite&&!blocked&&!travelPending&&!exclusivePending&&!busy} items={detailId?snap.items.filter(i=>i.id===detailId):snap.items} confirmedIds={confirmed?.items.map(i=>i.id)??[]} pendingCount={pending.filter(p=>p.kind==='photo'&&p.payload.itemId===detailId).length} enqueue={queuePhoto} pendingPhotos={pending.flatMap(p=>p.kind==='photo'&&p.payload.itemId===detailId?[p.payload]:[])} cancelPending={import.meta.env.VITE_CLOUD_PHOTO_CANCEL_ALPHA==='true'?cancelPendingPhoto:undefined} revoke={import.meta.env.VITE_CLOUD_PHOTO_REVOCATION_ALPHA==='true'?removeReadyPhoto:undefined} />}
    {(page==='items'||page==='search')&&item&&<SharedMoveDialog key={item.id} belonging={item} nodes={snap.nodes} destinations={moveDestinations} open={!!moveId} disabled={disabled||!canMove} onOpenChange={open=>{if(!open)setMoveId('');}} write={writeMove} />}
    {canWrite&&page==='locations'&&containersEnabled&&<form className="space-y-2 border-t border-border-hairline pt-3" onSubmit={e=>{
     e.preventDefault();if(disabled||!containerPolicy.allowContainers||!!snap.trips?.length||!containerName.trim()||!snap.nodes.some(n=>n.id===containerParent))return;
